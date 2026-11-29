@@ -8,7 +8,9 @@
 
 # AUTO-MAS ok-ww Adapter
 
-本仓库用于将 AUTO-MAS 的鸣潮 ok-ww 专项迁移为独立插件。目前已配置构建和发布流程，现有用户继续使用 AUTO-MAS 内置的 Okww 专项。
+本插件在 AUTO-MAS 中管理鸣潮 ok-ww 的托管、账号和计划，支持原生配置编辑、按账号或批次执行及配置恢复。发行包依赖 AUTO-MAS Core 5.x。仍内置 Okww 的宿主继续使用内置专项，升级到已迁移 Okww 的宿主后即可启用插件。已有托管沿用原配置；新用户在插件中心安装后，从托管页选择现有 ok-ww 安装目录。
+
+插件图标来自 [ok-wuthering-waves](https://github.com/ok-oldking/ok-wuthering-waves)，沿用 AUTO-MAS 内置专项的图标。
 
 ## 发布
 

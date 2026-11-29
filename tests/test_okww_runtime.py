@@ -1,0 +1,255 @@
+"""从真实 L3/L4 运行树执行批次，并从另一个托管恢复中断的配置。"""
+
+import asyncio
+import json
+from datetime import datetime, timedelta
+from unittest.mock import AsyncMock
+
+import pytest
+from app.task.history_core import TaskHistorySession
+from auto_mas_core.host.core import Config, Notify, Publisher
+from auto_mas_core.host.core_ws import protocol
+from auto_mas_core.host.models_task import TaskItem, TaskScriptItem, TaskUserItem
+from auto_mas_core.host.services import script_install
+from auto_mas_core.host.utils import io
+
+from okww_adapter import AutoProxy
+from okww_adapter.config import OkwwConfig, OkwwUserConfig
+from okww_adapter.expander import OkwwExpander
+from okww_adapter.tools.installation import (
+    NativeSnapshot,
+    installation_access,
+    original_access,
+)
+
+
+@pytest.mark.asyncio
+async def test_batch_retries_unfinished_and_restores_files(tmp_path, monkeypatch):
+    (tmp_path / "mas").mkdir()
+    monkeypatch.chdir(tmp_path / "mas")
+    monkeypatch.setattr(Config, "data_path", tmp_path / "data")
+    install = tmp_path / "install"
+    native = install / "data/apps/ok-ww/working/configs"
+    native.mkdir(parents=True)
+    (install / "ok-ww.exe").touch()
+    (native.parents[1] / "app.json").write_text('{"current_version":"v3.8.4"}')
+    original = b'{"unknown-field":45}'
+    (native / "DailyTask.json").write_bytes(original)
+    config = OkwwConfig()
+    await config.activate()
+    config.Info.RootPath = install
+    config.Game.AccountSwitchMethod = "OKWW"
+    await config.commit()
+    root = TaskItem()
+    await root.activate()
+    sid = root.scripts.add(
+        TaskScriptItem, payload={"info": {"script_id": str(config.uid)}}
+    )
+    await root.scripts.commit()
+    script = root.scripts[sid]
+    for name in ("A", "B"):
+        uid = config.users.add(
+            OkwwUserConfig,
+            payload={
+                "Info": {"Id": name, "Name": name, "Base": "native", "RemainedDay": -1}
+            },
+        )
+        script.users.add(
+            TaskUserItem, payload={"info": {"user_id": str(uid), "name": name}}
+        )
+    await config.users.commit()
+    await script.users.commit()
+    expander = OkwwExpander(script, config)
+    expander.history = TaskHistorySession(root)
+    history = AsyncMock()
+    monkeypatch.setattr(expander.history, "save_user_history", history)
+    monkeypatch.setattr(Notify, "push_proxy_result", AsyncMock())
+    monkeypatch.setattr(Notify, "push_statistics_report", AsyncMock())
+    monkeypatch.setattr(Notify, "send_notice", AsyncMock())
+    logs = native.parent / "logs"
+    logs.mkdir()
+    rounds = []
+
+    async def upstream(*args, **kwargs):
+        accounts = json.loads((native / "MultiAccountConfig.json").read_text())[
+            "accounts"
+        ]
+        rounds.append([account["account_key"] for account in accounts])
+        success = rounds[-1][0]
+        (native / "MultiAccountResults.json").write_text(
+            json.dumps({success: {"status": "success"}})
+        )
+        stamp = datetime.now() + timedelta(seconds=1)
+        (logs / "ok-script.log").write_text(
+            f"{stamp:%Y-%m-%d %H:%M:%S},900 INFO Successfully Executed Task, Exiting Game and App!\n"
+        )
+
+    monkeypatch.setattr(AutoProxy, "start_okww", upstream)
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda delay: sleep(min(delay, 0.005)))
+    assert config.Info.RootPath == install, config.Info.RootPath
+    assert (config.Info.RootPath / "data/apps/ok-ww/app.json").exists()
+    await asyncio.wait_for(expander.run(), timeout=25)
+    assert expander.error is None
+    assert rounds == [["A", "B"], ["B"]]
+    assert [(user.name, user.status) for user in script.users.values()] == [
+        ("A", "完成"),
+        ("B", "完成"),
+    ]
+    assert [user.Data.ProxyTimes for user in config.users.values()] == [1, 1]
+    assert sorted(call.kwargs["user"].name for call in history.await_args_list) == [
+        "A",
+        "B",
+    ]
+    assert [(path.name, path.read_bytes()) for path in native.iterdir()] == [
+        ("DailyTask.json", original)
+    ]
+
+
+@pytest.mark.parametrize("original_exists", [True, False])
+def test_other_instance_recovers_interrupted_snapshot(
+    tmp_path, monkeypatch, original_exists
+):
+    monkeypatch.setattr(Config, "data_path", tmp_path / "data")
+    root = tmp_path / "install"
+    snapshot = NativeSnapshot(root)
+    marker = snapshot.live / "DailyTask.json"
+    if original_exists:
+        snapshot.live.mkdir(parents=True)
+        marker.write_bytes(b"original")
+    with installation_access(root):
+        snapshot.begin(root)
+        with pytest.raises(script_install.InstallUnsafeError):
+            with installation_access(root):
+                pytest.fail("同一安装的第二个托管获得了占用")
+        snapshot.live.mkdir(parents=True, exist_ok=True)
+        marker.write_bytes(b"overlay")
+        io.mark_native_config_injected(
+            snapshot.path, snapshot.live, script_id=snapshot.owner
+        )
+    # 下个调用方可能是面板或备份入口，取回原件后无需为读操作另建任务快照。
+    with original_access(root):
+        if original_exists:
+            assert marker.read_bytes() == b"original"
+        else:
+            assert not snapshot.live.exists()
+    assert not snapshot.path.exists()
+    snapshot.path.mkdir(parents=True)
+    (snapshot.path / "partial").touch()
+    next_run = NativeSnapshot(root)
+    with installation_access(root):
+        next_run.begin(root)
+        assert not (next_run.path / "partial").exists()
+        next_run.finish(keep_native=False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mode", "intent", "saved"),
+    [
+        ("ScriptConfig", "save", True),
+        ("ScriptConfig", "close", False),
+        ("ScriptConfig", "timeout", False),
+        ("ScriptView", "close", False),
+    ],
+)
+async def test_gui_changes_saved_only_on_request(
+    tmp_path, monkeypatch, mode, intent, saved
+):
+    from auto_mas_core.host.utils import ProcessManager
+
+    mas = tmp_path / "mas"
+    mas.mkdir()
+    monkeypatch.chdir(mas)
+    monkeypatch.setattr(Config, "data_path", mas / "data")
+    install = tmp_path / "install"
+    native = install / "data/apps/ok-ww/working/configs"
+    native.mkdir(parents=True)
+    (install / "ok-ww.exe").touch()
+    (native.parents[1] / "app.json").write_text('{"current_version":"v3.8.4"}')
+    echo = native / "FarmEchoTask.json"
+    before = b'{"Repeat Farm Count":100}'
+    echo.write_bytes(before)
+    config = OkwwConfig()
+    await config.activate()
+    config.Info.RootPath = install
+    await config.commit()
+    uid = config.users.add(
+        OkwwUserConfig,
+        payload={
+            "Info": {"Base": "native", "IfQuickConfig": True},
+            "Task": {"FarmEchoConfig": {"Repeat Farm Count": 7}},
+        },
+    )
+    await config.users.commit()
+    root = TaskItem()
+    await root.activate()
+    await root.set_state(mode=mode)
+    sid = root.scripts.add(
+        TaskScriptItem, payload={"info": {"script_id": str(config.uid)}}
+    )
+    await root.scripts.commit()
+    script = root.scripts[sid]
+    script.users.add(TaskUserItem, payload={"info": {"user_id": str(uid)}})
+    await script.users.commit()
+    discard_frames = []
+    send = Publisher.send
+
+    async def observe(*args, **kwargs):
+        if kwargs.get("type") == protocol.TASK_CONFIG_DISCARDED:
+            discard_frames.append(kwargs["data"].reason)
+        return await send(*args, **kwargs)
+
+    monkeypatch.setattr(Publisher, "send", observe)
+    opened = asyncio.Event()
+    shown = []
+
+    async def open_gui(*args, **kwargs):
+        shown.append(json.loads(echo.read_bytes())["Repeat Farm Count"])
+        echo.write_text('{"Repeat Farm Count":9}', encoding="utf8")
+        (native / "gui.cfg").write_bytes(b"updated")
+        opened.set()
+
+    monkeypatch.setattr(ProcessManager, "open_process", open_gui)
+    expander = OkwwExpander(script, config)
+    expander.start()
+    try:
+        await asyncio.wait_for(opened.wait(), timeout=5)
+    finally:
+        root._native_config_action = intent
+        await expander.stop()
+    assert expander.error is None
+    assert shown == [100 if mode == "ScriptView" else 7]
+    assert (native / "gui.cfg").exists() == saved
+    assert config.users[uid].Task.FarmEchoConfig["Repeat Farm Count"] == (
+        9 if saved else 7
+    )
+    assert echo.read_bytes() == before
+    expected = (
+        {"close": "closed", "timeout": "timeout"}.get(intent)
+        if mode == "ScriptConfig"
+        else None
+    )
+    assert discard_frames == ([expected] if expected else [])
+
+
+@pytest.mark.asyncio
+async def test_install_precheck_failure_has_no_account_report(monkeypatch):
+    config = OkwwConfig()
+    await config.activate()
+    root = TaskItem()
+    await root.activate()
+    sid = root.scripts.add(
+        TaskScriptItem, payload={"info": {"script_id": str(config.uid)}}
+    )
+    await root.scripts.commit()
+    script = root.scripts[sid]
+    uid = config.users.add(OkwwUserConfig)
+    await config.users.commit()
+    script.users.add(TaskUserItem, payload={"info": {"user_id": str(uid)}})
+    await script.users.commit()
+    notify = AsyncMock()
+    monkeypatch.setattr(Notify, "push_proxy_result", notify)
+    await OkwwExpander(script, config).run()
+    assert script.status == "异常" and "脚本路径" in script.log
+    notify.assert_not_awaited()

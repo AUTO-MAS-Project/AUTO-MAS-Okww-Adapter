@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auto-mas-okww-adapter"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "ok-ww specialized script adapter for AUTO-MAS"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -12,11 +12,25 @@ license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [{ name = "AUTO-MAS Team" }]
 keywords = ["auto-mas-plugin", "auto-mas-id:okww_adapter"]
+dependencies = ["auto-mas-core>=5,<6"]
 
 [project.urls]
 Repository = "https://github.com/AUTO-MAS-Project/AUTO-MAS-Okww-Adapter"
-Changelog = "https://github.com/AUTO-MAS-Project/AUTO-MAS-Okww-Adapter/blob/dev/CHANGELOG.md"
+Changelog = "https://github.com/AUTO-MAS-Project/AUTO-MAS-Okww-Adapter/blob/master/CHANGELOG.md"
 Issues = "https://github.com/AUTO-MAS-Project/AUTO-MAS-Okww-Adapter/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+okww_adapter = ["auto_mas_icon.png", "ui/*", "i18n/*.json"]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["okww_adapter"]
+known-third-party = ["auto_mas_core"]
