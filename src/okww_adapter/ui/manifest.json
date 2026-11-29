@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 1,
+  "pages": {
+    "install": {
+      "web": {
+        "entry": "install.html",
+        "panelApi": 1
+      }
+    },
+    "tasks": {
+      "web": {
+        "entry": "tasks.html",
+        "panelApi": 1
+      }
+    },
+    "plan": {
+      "web": {
+        "entry": "plan.html",
+        "panelApi": 1
+      }
+    }
+  },
+  "bindings": []
+}
