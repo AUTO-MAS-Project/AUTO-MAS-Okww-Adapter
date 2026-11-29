@@ -23,7 +23,7 @@ Issues = "https://github.com/AUTO-MAS-Project/AUTO-MAS-Okww-Adapter/issues"
 where = ["src"]
 
 [tool.setuptools.package-data]
-okww_adapter = ["auto_mas_icon.png", "ui/*", "i18n/*.json"]
+okww_adapter = ["auto_mas_icon.png", "ui/*", "i18n/*.json", "issue-report.json"]
 
 [tool.ruff]
 target-version = "py312"

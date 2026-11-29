@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "reports": [
+    {
+      "configType": "OkwwConfig",
+      "archivePrefix": "okww",
+      "installationPathField": "RootPath",
+      "installationFiles": [
+        "data/apps/ok-ww/working/logs/ok-script.log"
+      ],
+      "recentInstallationFiles": [
+        {
+          "directory": "logs",
+          "archiveDirectory": "launcher",
+          "prefix": "app.",
+          "dateSuffix": "yyyy-mm-dd",
+          "order": "name",
+          "limit": 2,
+          "text": true,
+          "reportDirectoryErrors": true
+        }
+      ],
+      "diagnosticDirectories": [
+        "okww-account-switch",
+        "okww-launcher-start"
+      ]
+    }
+  ]
+}
