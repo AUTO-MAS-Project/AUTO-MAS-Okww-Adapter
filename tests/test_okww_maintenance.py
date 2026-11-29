@@ -99,7 +99,12 @@ async def test_desktop_login_maintenance_skips_proxy_without_retry(
     monkeypatch.setattr(launcher_start, "_find_game_hwnd", lambda pids=None: None)
     monkeypatch.setattr(switch, "IS_WINDOWS", True)
     monkeypatch.setattr(switch, "pyautogui", SimpleNamespace(), raising=False)
-    monkeypatch.setattr(switch, "_find_game_hwnd", lambda **kwargs: 123)
+
+    def find_game_hwnd(*, client_path, **kwargs):
+        assert client_path == tmp_path / "Client-Win64-Shipping.exe"
+        return 123
+
+    monkeypatch.setattr(switch, "_find_game_hwnd", find_game_hwnd)
     monkeypatch.setattr(switch, "_activate_window", lambda hwnd: None)
     monkeypatch.setattr(switch, "_save_error_screenshot", lambda hwnd: None)
     monkeypatch.setattr(proxy_module.Publisher, "send", AsyncMock())

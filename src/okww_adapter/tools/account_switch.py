@@ -51,11 +51,12 @@ from threading import Event
 import numpy as np
 from auto_mas_core.host.tools import error_screenshot as _tool_error_screenshot
 from auto_mas_core.host.tools import ocr as _tool_ocr
-from auto_mas_core.host.utils import IS_WINDOWS, get_logger, is_process_alive
+from auto_mas_core.host.utils import IS_WINDOWS, get_logger
 from auto_mas_core.host.utils import display as _utils_display
 from auto_mas_core.host.utils_common import game_window as _game_window
 from PIL import Image
 
+from .launcher_start import find_client_pids, find_game_pids
 from .maintenance import GameMaintenanceDetected, find_game_maintenance_text
 
 if IS_WINDOWS:
@@ -170,18 +171,36 @@ _MASKED_SUFFIX = re.compile(r"\d+[*＊]+(\d{4})")
 # ── 窗口定位 ────────────────────────────────────────────────────────────
 
 
-def _probe_game_hwnd() -> int | None:
+def _switch_client_path(client_path: Path | None, launcher_path: Path | None) -> Path:
+    """优先使用已配置客户端；启动器只认安装目录内能唯一确认的运行中客户端。"""
+    if client_path is not None:
+        return client_path.resolve()
+    if launcher_path is not None:
+        paths = {
+            Path(exe)
+            for pid in find_game_pids(launcher_path)
+            if (exe := _game_window.process_exe(pid)) is not None
+        }
+        if len(paths) == 1:
+            return paths.pop()
+    raise RuntimeError("无法确认要切号的鸣潮客户端，请在游戏配置中指定客户端程序路径")
+
+
+def _probe_game_hwnd(client_path: Path) -> int | None:
     """单次枚举鸣潮主窗口；重启交接期间没有窗口是合法状态。"""
-    return _game_window.find_window(_WUWA_PROCESS, _WUWA_CLASS)
+    return _game_window.find_window(_WUWA_PROCESS, _WUWA_CLASS, exe_path=client_path)
 
 
-def _find_game_hwnd(*, wait: bool = True, fail_on_exit: bool = False) -> int:
-    """按窗口类 + 所属进程名定位鸣潮主窗口。
+def _find_game_hwnd(
+    *, client_path: Path, wait: bool = True, fail_on_exit: bool = False
+) -> int:
+    """按客户端可执行文件、进程名和窗口类定位这一安装的鸣潮主窗口。
 
     用 ``EnumWindows + psutil.Process(pid).name()`` 而非 process_iter 的 name 属性，
     规避提权进程 name 读取被拒导致的漏判；同进程存在多个窗口时取面积最大者。
 
     Args:
+        client_path: 切号开始时确定的客户端路径，同名的其他安装不参与匹配。
         wait: 为 True 时在宽限期 ``_GAME_WINDOW_WAIT_SECONDS`` 内轮询等待窗口就绪，
             以吸收进程拉起后窗口延迟亮相的启动阶段；为 False 时单次枚举立即返回。
         fail_on_exit: 切号入口专用。为 True 时，等待期间观察到鸣潮进程先出现后
@@ -195,7 +214,7 @@ def _find_game_hwnd(*, wait: bool = True, fail_on_exit: bool = False) -> int:
             鸣潮进程先出现后持续消失超过宽限期。
     """
     if not wait:
-        hwnd = _probe_game_hwnd()
+        hwnd = _probe_game_hwnd(client_path)
         if hwnd is None:
             raise RuntimeError(
                 f"未找到鸣潮游戏窗口（进程 {_WUWA_PROCESS}，窗口类 {_WUWA_CLASS}）"
@@ -204,7 +223,8 @@ def _find_game_hwnd(*, wait: bool = True, fail_on_exit: bool = False) -> int:
     return _game_window.wait_window(
         _WUWA_PROCESS,
         _WUWA_CLASS,
-        alive=lambda: is_process_alive(_WUWA_PROCESS),
+        exe_path=client_path,
+        alive=lambda: bool(find_client_pids(client_path, None)),
         timeout=_GAME_WINDOW_WAIT_SECONDS,
         label="鸣潮游戏",
         poll_interval=_WINDOW_POLL_INTERVAL,
@@ -421,7 +441,9 @@ def _has_restart_prompt(items: list[_tool_ocr.OCRItem]) -> bool:
     return _find_text(items, _RESTART_PROMPT_TEXTS) is not None
 
 
-def _wait_game_restart(hwnd: int, on_log: Callable[[str], None]) -> int:
+def _wait_game_restart(
+    hwnd: int, on_log: Callable[[str], None], *, client_path: Path
+) -> int:
     """点「确认」重启后：等旧窗口退出，再等一个**不同**的新窗口出现并返回。
 
     旧窗口等待超时（游戏卡在自重启中，或确认未真正触发重启）时不接受旧窗口
@@ -441,7 +463,7 @@ def _wait_game_restart(hwnd: int, on_log: Callable[[str], None]) -> int:
     # 旧窗口（或其残影）当成重启后的新窗口
     restart_deadline = time.monotonic() + _GAME_WINDOW_WAIT_SECONDS
     while True:
-        new_hwnd = _probe_game_hwnd()
+        new_hwnd = _probe_game_hwnd(client_path)
         if new_hwnd is not None and new_hwnd != hwnd:
             break
         if time.monotonic() >= restart_deadline:
@@ -456,7 +478,9 @@ def _wait_game_restart(hwnd: int, on_log: Callable[[str], None]) -> int:
     return new_hwnd
 
 
-def _wait_for_actionable_state(hwnd: int, on_log: Callable[[str], None]) -> int:
+def _wait_for_actionable_state(
+    hwnd: int, on_log: Callable[[str], None], *, client_path: Path
+) -> int:
     """等待进入可执行的登录态（登录页或已登录主菜单），返回（可能重启后的）窗口句柄。
 
     游戏窗口刚出现时可能仍停在启动过渡帧（警告弹窗、加载条、游戏内更新、自动登录等），
@@ -519,7 +543,7 @@ def _wait_for_actionable_state(hwnd: int, on_log: Callable[[str], None]) -> int:
                 restart_count += 1
                 on_log("检测到「更新完成，游戏即将重启」提示，点击确认重启游戏...")
                 _click_box(hwnd, confirm_box, after_sleep=2)
-                hwnd = _wait_game_restart(hwnd, on_log)
+                hwnd = _wait_game_restart(hwnd, on_log, client_path=client_path)
                 # 新窗口从头走启动画面：重置判定基准并重新给足等待窗口
                 last_sig = None
                 items_full = []
@@ -614,12 +638,14 @@ def _wait_for_actionable_state(hwnd: int, on_log: Callable[[str], None]) -> int:
     return hwnd
 
 
-def _switch_to_login(hwnd: int, on_log: Callable[[str], None]) -> int:
+def _switch_to_login(
+    hwnd: int, on_log: Callable[[str], None], *, client_path: Path
+) -> int:
     """回到登录界面；已处于登录页直接返回，主菜单走登出，其余（含游戏主场景）走游戏内返回。
 
     窗口可能在等待期间被游戏自重启替换，返回最新窗口句柄。
     """
-    hwnd = _wait_for_actionable_state(hwnd, on_log)
+    hwnd = _wait_for_actionable_state(hwnd, on_log, client_path=client_path)
 
     if _on_login_page(hwnd):
         on_log("已处于登录界面，跳过返回登录")
@@ -789,12 +815,18 @@ def _save_error_screenshot(hwnd: int) -> None:
 
 
 def account_switch(
-    account_id: str, *, on_log: Callable[[str], None] | None = None
+    account_id: str,
+    *,
+    client_path: Path | None,
+    launcher_path: Path | None,
+    on_log: Callable[[str], None] | None = None,
 ) -> bool:
     """强制切换鸣潮登录账号到 ``account_id``（按手机号后 4 位匹配）。
 
     Args:
         account_id: 目标账号（手机号），取后 4 位匹配登录页掩码账号。
+        client_path: 当前游戏安装的客户端程序。
+        launcher_path: 客户端路径未解析时，用于识别已启动游戏的官方启动器。
         on_log: 流程进度回调（供 MAS 推送调度台日志），默认仅写日志。
 
     Returns:
@@ -816,6 +848,7 @@ def account_switch(
     if len(account_id) < 4:
         raise RuntimeError("账号不足四位，无法按手机号后 4 位匹配登录账号")
     suffix = account_id[-4:]
+    target = _switch_client_path(client_path, launcher_path)
 
     # 开启诊断记录：进度日志与各步骤 OCR 文本写入 debug/okww-account-switch/，
     # 供登录失败时用户反馈定位（文件随时间戳命名，一次切换一个文件）
@@ -832,16 +865,16 @@ def account_switch(
 
     _on_log(f"开始切换鸣潮账号：****{suffix}")
     try:
-        hwnd = _find_game_hwnd(fail_on_exit=True)
+        hwnd = _find_game_hwnd(client_path=target, fail_on_exit=True)
         _activate_window(hwnd)
-        hwnd = _switch_to_login(hwnd, _on_log)
+        hwnd = _switch_to_login(hwnd, _on_log, client_path=target)
         _select_and_login(hwnd, suffix, _on_log)
     except _SwitchStopped:
         raise
     except Exception:
         try:
             # wait=False：主流程已等待过窗口，此处单次枚举即可，避免失败后再空等宽限期。
-            _save_error_screenshot(_find_game_hwnd(wait=False))
+            _save_error_screenshot(_find_game_hwnd(client_path=target, wait=False))
         except Exception:
             pass
         raise
@@ -852,7 +885,11 @@ def account_switch(
 
 
 async def async_switch_account(
-    account_id: str, *, on_log: Callable[[str], None] | None = None
+    account_id: str,
+    *,
+    client_path: Path | None,
+    launcher_path: Path | None,
+    on_log: Callable[[str], None] | None = None,
 ) -> bool:
     """async 版本：在后台线程执行完整切换流程，避免阻塞事件循环。"""
     from auto_mas_core.host.utils_common_process_session import desktop_process_target
@@ -861,14 +898,27 @@ async def async_switch_account(
         from okww_adapter.desktop_actions import run_desktop_action
 
         return await run_desktop_action(
-            desktop, "okww_switch_account", {"account_id": account_id}, on_log
+            desktop,
+            "okww_switch_account",
+            {
+                "account_id": account_id,
+                "client_path": str(client_path) if client_path else None,
+                "launcher_path": str(launcher_path) if launcher_path else None,
+            },
+            on_log=on_log,
         )
 
     stop = Event()
     token = _stop_event.set(stop)
     try:
         worker = asyncio.create_task(
-            asyncio.to_thread(account_switch, account_id, on_log=on_log)
+            asyncio.to_thread(
+                account_switch,
+                account_id,
+                client_path=client_path,
+                launcher_path=launcher_path,
+                on_log=on_log,
+            )
         )
     finally:
         _stop_event.reset(token)

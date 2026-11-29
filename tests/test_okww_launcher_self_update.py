@@ -1,10 +1,12 @@
 """官方启动器换窗口后仍能继续检查更新或启动鸣潮。"""
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from okww_adapter.desktop_actions import run_action
 from okww_adapter.tools import launcher_start
 
 
@@ -39,7 +41,8 @@ def test_launcher_self_update_resumes(
     def sleep(seconds):
         clock.now += seconds
 
-    def find_launcher(_path):
+    def find_launcher(path):
+        assert path == Path("launcher.exe")
         if window_flow == "same_window" or not clicks or clock.now < 4:
             return 10
         if clock.now < 8:
@@ -116,10 +119,17 @@ def test_launcher_self_update_resumes(
 
     monkeypatch.setattr(launcher_start, "_find_game_hwnd", find_game_window)
 
-    pid = launcher_start.start_game_via_launcher(
-        Path("launcher.exe"), update_only=update_only
+    code, result = run_action(
+        "okww_start_game",
+        {
+            "launcher_path": "launcher.exe",
+            "client_path": None,
+            "update_only": update_only,
+        },
+        on_log=lambda _: None,
     )
-    assert pid == (None if update_only else 130)
+    assert code == 0
+    assert json.loads(result) == (None if update_only else 130)
     expected = [(10, update_box)]
     if window_flow == "second_popup":
         expected.append((20, update_box))

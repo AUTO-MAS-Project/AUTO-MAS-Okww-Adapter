@@ -173,24 +173,20 @@ class ScriptConfigTask(ScriptConfigWorker):
     async def finish(self) -> None:
         self.wait_event.set()
         await self._kill_processes()
-        for path in (self.exe_path, self.root_path / _OKWW_REL_PYTHONW):
-            if not await process.is_process_stopped(path):
-                self.expander.hold_snapshot()
-                raise RuntimeError("无法确认 OK-WW 设置窗口已退出，保留原始快照")
 
         # 查看会话：只读预览，不把原生目录回写 MAS 配置（原生现场由 manager
         # 的任务前快照还原）；GUI 内的改动一律丢弃
         if not self.gui_ready or self.crashed:
             return
         intent = self.task_info.native_config_action
-        if self.view_only or intent in {"close", "timeout"}:
+        if self.view_only or intent != "save":
             if not self.view_only:
                 self.discard_reason = "timeout" if intent == "timeout" else "closed"
-            logger.success("OK-WW 查看结束（只读，不回写配置）")
+            logger.info("OK-WW 窗口已关闭，恢复会话前的配置")
             await self.cur_user_item.set_state(status="完成")
             return
 
-        if not self.crashed and self.panel_user is not None:
+        if self.panel_user is not None:
             from auto_mas_core.host.utils import io
 
             from .tools.config_fields import PANEL_FILES
@@ -227,7 +223,7 @@ class ScriptConfigTask(ScriptConfigWorker):
                 else:
                     _utils_io.atomic_write(path, original)
 
-        if not self.crashed and self.use_mas_config and self.mas_config_dir:
+        if self.use_mas_config and self.mas_config_dir:
             _configure_okww_launcher(self.root_path)
             if not self.script_config_path.is_dir():
                 raise FileNotFoundError(
@@ -241,7 +237,7 @@ class ScriptConfigTask(ScriptConfigWorker):
             _utils_io.swap_in_dir(self.script_config_path, self.mas_config_dir)
             logger.success(f"OK-WW 配置已保存到: {self.mas_config_dir}")
             await self.cur_user_item.set_state(status="完成")
-        elif not self.crashed:
+        else:
             logger.success("OK-WW 原生来源配置已由脚本原生 GUI 保存")
             await self.cur_user_item.set_state(status="完成")
             self.native_config_saved = True
@@ -271,6 +267,10 @@ class ScriptConfigTask(ScriptConfigWorker):
                 await process.kill_process(path)
             except Exception as e:
                 logger.opt(exception=True).warning(f"中止 OK-WW 进程失败 ({path}): {e}")
+        for path in (self.exe_path, self.root_path / _OKWW_REL_PYTHONW):
+            if not await process.is_process_stopped(path, all_sessions=True):
+                self.expander.hold_snapshot()
+                raise RuntimeError("无法确认 OK-WW 设置窗口已退出，保留原始快照")
 
 
 class ScriptViewTask(ScriptConfigTask):

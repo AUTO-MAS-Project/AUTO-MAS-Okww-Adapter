@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
+import pytest_asyncio
 from app.task.history_core import TaskHistorySession
 from auto_mas_core.host.core import Config, Notify, Publisher
 from auto_mas_core.host.core_ws import protocol
@@ -23,8 +24,15 @@ from okww_adapter.tools.installation import (
 )
 
 
-@pytest.mark.asyncio
-async def test_batch_retries_unfinished_and_restores_files(tmp_path, monkeypatch):
+def write_success_log(native):
+    stamp = datetime.now() + timedelta(seconds=1)
+    (native.parent / "logs/ok-script.log").write_text(
+        f"{stamp:%Y-%m-%d %H:%M:%S},900 INFO Successfully Executed Task, Exiting Game and App!\n"
+    )
+
+
+@pytest_asyncio.fixture
+async def proxy_runtime(tmp_path, monkeypatch):
     (tmp_path / "mas").mkdir()
     monkeypatch.chdir(tmp_path / "mas")
     monkeypatch.setattr(Config, "data_path", tmp_path / "data")
@@ -33,8 +41,7 @@ async def test_batch_retries_unfinished_and_restores_files(tmp_path, monkeypatch
     native.mkdir(parents=True)
     (install / "ok-ww.exe").touch()
     (native.parents[1] / "app.json").write_text('{"current_version":"v3.8.4"}')
-    original = b'{"unknown-field":45}'
-    (native / "DailyTask.json").write_bytes(original)
+    (native / "DailyTask.json").write_bytes(b'{"unknown-field":45}')
     config = OkwwConfig()
     await config.activate()
     config.Info.RootPath = install
@@ -66,11 +73,31 @@ async def test_batch_retries_unfinished_and_restores_files(tmp_path, monkeypatch
     monkeypatch.setattr(Notify, "push_proxy_result", AsyncMock())
     monkeypatch.setattr(Notify, "push_statistics_report", AsyncMock())
     monkeypatch.setattr(Notify, "send_notice", AsyncMock())
-    logs = native.parent / "logs"
-    logs.mkdir()
+    (native.parent / "logs").mkdir()
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda delay: sleep(min(delay, 0.005)))
+    return expander, native
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("custom", [True, False])
+async def test_batch_retries_unfinished_and_restores_files(
+    proxy_runtime, monkeypatch, custom
+):
+    expander, native = proxy_runtime
+    config, script = expander.script_config, expander.script_info
+    original = (native / "DailyTask.json").read_bytes()
+    expected = ["-t", "MultiAccountConfigTask", "-e"]
+    if custom:
+        expected = ["-eh", "--task=MultiAccountConfigTask", "--extra"]
+        for user in config.users.values():
+            user.Task.IfCustomArguments = True
+            user.Task.CustomArguments = " ".join(expected)
+            await user.commit()
     rounds = []
 
     async def upstream(*args, **kwargs):
+        assert kwargs["args"] == expected
         accounts = json.loads((native / "MultiAccountConfig.json").read_text())[
             "accounts"
         ]
@@ -79,16 +106,9 @@ async def test_batch_retries_unfinished_and_restores_files(tmp_path, monkeypatch
         (native / "MultiAccountResults.json").write_text(
             json.dumps({success: {"status": "success"}})
         )
-        stamp = datetime.now() + timedelta(seconds=1)
-        (logs / "ok-script.log").write_text(
-            f"{stamp:%Y-%m-%d %H:%M:%S},900 INFO Successfully Executed Task, Exiting Game and App!\n"
-        )
+        write_success_log(native)
 
     monkeypatch.setattr(AutoProxy, "start_okww", upstream)
-    sleep = asyncio.sleep
-    monkeypatch.setattr(asyncio, "sleep", lambda delay: sleep(min(delay, 0.005)))
-    assert config.Info.RootPath == install, config.Info.RootPath
-    assert (config.Info.RootPath / "data/apps/ok-ww/app.json").exists()
     await asyncio.wait_for(expander.run(), timeout=25)
     assert expander.error is None
     assert rounds == [["A", "B"], ["B"]]
@@ -97,13 +117,114 @@ async def test_batch_retries_unfinished_and_restores_files(tmp_path, monkeypatch
         ("B", "完成"),
     ]
     assert [user.Data.ProxyTimes for user in config.users.values()] == [1, 1]
-    assert sorted(call.kwargs["user"].name for call in history.await_args_list) == [
+    assert sorted(
+        call.kwargs["user"].name
+        for call in expander.history.save_user_history.await_args_list
+    ) == [
         "A",
         "B",
     ]
     assert [(path.name, path.read_bytes()) for path in native.iterdir()] == [
         ("DailyTask.json", original)
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mode", "arguments"),
+    [
+        ("OKWW", "-t DailyTask"),
+        ("OKWW_SINGLE", "-t DailyTask -e"),
+        ("OKWW", "--task=MultiAccountConfigTask -t DailyTask"),
+        ("OKWW_SINGLE", "--task"),
+        ("MAS", "-t DailyTask -e"),
+        ("NONE", "-t DailyTask -e"),
+    ],
+)
+async def test_custom_task_admission_depends_on_switch_mode(
+    proxy_runtime, monkeypatch, mode, arguments
+):
+    expander, native = proxy_runtime
+    config = expander.script_config
+    config.Game.AccountSwitchMethod = mode
+    await config.commit()
+    for user in config.users.values():
+        user.Task.IfCustomArguments = True
+        user.Task.CustomArguments = arguments
+        await user.commit()
+    original = b'{"previous":{"status":"success"}}'
+    results = native / "MultiAccountResults.json"
+    results.write_bytes(original)
+    start = AsyncMock(side_effect=lambda *args, **kwargs: write_success_log(native))
+    monkeypatch.setattr(AutoProxy, "start_okww", start)
+    await asyncio.wait_for(expander.run(), timeout=5)
+    assert results.read_bytes() == original
+    if mode in {"MAS", "NONE"}:
+        assert [call.kwargs["args"] for call in start.await_args_list] == [
+            ["-t", "DailyTask", "-e"],
+            ["-t", "DailyTask", "-e"],
+        ]
+        assert [user.status for user in expander.script_info.users.values()] == [
+            "完成",
+            "完成",
+        ]
+        return
+    start.assert_not_awaited()
+    for user in expander.script_info.users.values():
+        assert user.status == "异常"
+        assert any(
+            "MultiAccountConfigTask" in log.status for log in user.log_record.values()
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("occupied_before_start", [True, False])
+async def test_unconfirmed_writer_blocks_launch_retry_and_restoration(
+    proxy_runtime, monkeypatch, occupied_before_start
+):
+    expander, native = proxy_runtime
+    results = native / "MultiAccountResults.json"
+    original = b'{"previous":{"status":"success"}}'
+    partial = b'{"A":{"status":"success"}}'
+    results.write_bytes(original)
+    launched = []
+
+    async def upstream(*args, **kwargs):
+        launched.append(kwargs["args"])
+        results.write_bytes(partial)
+        write_success_log(native)
+
+    async def stopped(path, *, all_sessions=False):
+        return not (
+            path.name == "pythonw.exe"
+            and all_sessions
+            and (occupied_before_start or launched)
+        )
+
+    # 用可控退出信号释放此测试持有的真实安装锁。
+    exited = asyncio.get_running_loop().create_future()
+    defer = script_install.defer_installation_release
+    monkeypatch.setattr(
+        script_install, "defer_installation_release", lambda root: defer(root, exited)
+    )
+    monkeypatch.setattr(AutoProxy, "start_okww", upstream)
+    monkeypatch.setattr(AutoProxy.process, "is_process_stopped", stopped)
+    try:
+        await asyncio.wait_for(expander.run(), timeout=5)
+        assert expander.script_info.status == "异常"
+        assert len(launched) == (0 if occupied_before_start else 1)
+        statuses = [user.status for user in expander.script_info.users.values()]
+        assert statuses == (
+            ["异常", "异常"] if occupied_before_start else ["完成", "异常"]
+        )
+        assert results.read_bytes() == (original if occupied_before_start else partial)
+        assert (expander.snapshot.path / results.name).read_bytes() == original
+        with pytest.raises(script_install.InstallUnsafeError):
+            with installation_access(expander.script_config.Info.RootPath):
+                pytest.fail("旧进程尚未退出时重新获得了安装锁")
+    finally:
+        exited.set_result(None)
+        await asyncio.sleep(0)
 
 
 @pytest.mark.parametrize("original_exists", [True, False])
@@ -150,6 +271,7 @@ def test_other_instance_recovers_interrupted_snapshot(
         ("ScriptConfig", "save", True),
         ("ScriptConfig", "close", False),
         ("ScriptConfig", "timeout", False),
+        ("ScriptConfig", None, False),
         ("ScriptView", "close", False),
     ],
 )
@@ -226,7 +348,7 @@ async def test_gui_changes_saved_only_on_request(
     )
     assert echo.read_bytes() == before
     expected = (
-        {"close": "closed", "timeout": "timeout"}.get(intent)
+        {"close": "closed", "timeout": "timeout", None: "closed"}.get(intent)
         if mode == "ScriptConfig"
         else None
     )

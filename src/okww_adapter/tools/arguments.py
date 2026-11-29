@@ -1,5 +1,6 @@
 """OK-WW 普通模式启动参数。"""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -10,6 +11,21 @@ from packaging.version import InvalidVersion, Version
 def build_custom_arguments(arguments: str) -> list[str]:
     """按原样拆分用户参数，不补充或替换选项。"""
     return split_args(arguments)
+
+
+def selects_native_batch(arguments: list[str]) -> bool:
+    """按上游 -t/--task 选项识别唯一批次任务，其他启动参数继续透传。"""
+    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    parser.add_argument("-t", "--task", action="append")
+    # -e 和 -h 可与 -t 合并为短选项，上游 --help 则直接退出。
+    parser.add_argument("-e", action="store_true")
+    parser.add_argument("-h", action="store_true")
+    parser.add_argument("--help", action="store_true")
+    try:
+        options, _ = parser.parse_known_args(arguments)
+    except argparse.ArgumentError:
+        return False
+    return not options.help and options.task == ["MultiAccountConfigTask"]
 
 
 def daily_task_argument(script_root: Path) -> str:

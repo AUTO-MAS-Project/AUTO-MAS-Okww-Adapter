@@ -65,7 +65,9 @@ class OkwwUserConfig(UserEntry):
     OKWW_TASK_BOOK: ClassVar = {1: "日常"}
 
     class DataFields(AccountRunFields, AccountRunStatusFields):
-        LastTaskName: Literal["", "DailyTask", "MultiAccountConfigTask"] = Field(
+        LastTaskName: Literal[
+            "", "DailyTask", "CustomTask", "MultiAccountConfigTask"
+        ] = Field(
             default="", description="上次运行的 ok-ww 任务名称；空值沿用历史任务序号"
         )
 

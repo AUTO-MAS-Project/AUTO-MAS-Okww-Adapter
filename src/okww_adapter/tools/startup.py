@@ -10,6 +10,7 @@ from auto_mas_core.host.task_pyappify_startup import (
 )
 from auto_mas_core.host.utils import ProcessInfo, ProcessManager
 
+from .arguments import selects_native_batch
 from .batch_logs import (
     NATIVE_SWITCH_UNSUPPORTED_MESSAGE,
     NativeSwitchUnsupportedError,
@@ -48,10 +49,10 @@ async def start_okww(
     started = time.monotonic()
     await manager.open_process(program, *args)
 
+    native_batch = selects_native_batch(args)
+
     def check_lines(lines: list[str]) -> None:
-        if "MultiAccountConfigTask" in args and any(
-            native_switch_unsupported(line) for line in lines
-        ):
+        if native_batch and any(native_switch_unsupported(line) for line in lines):
             raise NativeSwitchUnsupportedError(NATIVE_SWITCH_UNSUPPORTED_MESSAGE)
 
     await wait_for_launcher_process(

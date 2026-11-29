@@ -38,6 +38,7 @@ from auto_mas_core.host.models_schema import (
     WSTaskNoticeData,
 )
 from auto_mas_core.host.models_task import LogRecord, UserItem
+from auto_mas_core.host.services import script_install
 from auto_mas_core.host.task_client import (
     ClientProcess,
     client_executable_path,
@@ -483,8 +484,7 @@ class AutoProxyTask(OkwwProxyWorker):
             ):
                 return
             await self._push_dispatch_log("OK-WW 自更新改变了启动参数，正在重新启动")
-            await self.okww_process_manager.kill()
-            await process.kill_process(self.script_exe_path)
+            await self._confirm_stopped(stop_game=False)
 
     def _resolve_log_file_path(self) -> Path:
         return self.script_log_path
@@ -523,7 +523,7 @@ class AutoProxyTask(OkwwProxyWorker):
         """将 MAS 侧 OK-WW 任务配置下发到脚本 working 目录（对齐 General.set_general）。"""
 
         logger.info("开始配置 OK-WW 运行参数: 自动代理")
-        await process.kill_process(self.script_exe_path)
+        await self._confirm_stopped(stop_game=False)
         _configure_okww_launcher(self.script_root_path)
 
         config_base = _okww_config_base(self.cur_user_config.Info.Base)
@@ -569,8 +569,8 @@ class AutoProxyTask(OkwwProxyWorker):
 
     async def handle_pre_okww_error(
         self, error_message: str, e: Exception | None = None
-    ) -> bool:
-        """处理前置步骤失败，返回是否已确认旧 OK-WW 进程退出。"""
+    ) -> None:
+        """记录前置步骤失败，并在下一次重试前确认旧进程退出。"""
 
         if e is None:
             logger.warning(f"账号: {self.cur_user_uid} - {error_message}")
@@ -592,10 +592,6 @@ class AutoProxyTask(OkwwProxyWorker):
         await self.cur_user_log.set_state(content=[f"{error_detail}, 无日志记录"])
         await self.cur_user_log.set_state(status=error_detail)
 
-        okww_stopped = await self.kill_managed_process(
-            kill_game=self._game_management_enabled()
-        )
-
         try:
             await Notify.send_notice(
                 LocalNotice(
@@ -607,7 +603,7 @@ class AutoProxyTask(OkwwProxyWorker):
             )
         except Exception:
             pass
-        return okww_stopped
+        await self._confirm_stopped()
 
     def _game_launch_type(self) -> str:
         """游戏启动方式（缺省回落直启态）：Client=直启客户端，Launcher=经官方启动器。"""
@@ -874,9 +870,7 @@ class AutoProxyTask(OkwwProxyWorker):
                             level="error", message=f"游戏启动失败: {e}"
                         ),
                     )
-                    await self.kill_managed_process(
-                        kill_game=self._game_management_enabled()
-                    )
+                    await self._confirm_stopped()
                     try:
                         await Notify.send_notice(
                             LocalNotice(
@@ -940,7 +934,12 @@ class AutoProxyTask(OkwwProxyWorker):
                                 self._push_dispatch_log(line), switch_loop
                             ).result()
 
-                        await async_switch_account(account_id, on_log=_push_switch_log)
+                        await async_switch_account(
+                            account_id,
+                            client_path=self.game_process_path,
+                            launcher_path=self.launcher_path,
+                            on_log=_push_switch_log,
+                        )
                         await self._push_dispatch_log(
                             f"鸣潮账号切换成功：****{account_id[-4:]}"
                         )
@@ -973,18 +972,11 @@ class AutoProxyTask(OkwwProxyWorker):
                 await self.cur_user_item.set_state(status="异常")
                 await self._push_dispatch_log(NATIVE_SWITCH_UNSUPPORTED_MESSAGE)
                 break
+            except script_install.InstallUnsafeError:
+                raise
             except (OSError, RuntimeError) as e:
                 # 启动器可能已拉起进程；清理后再重试，避免下一轮重复启动。
-                if not await self.handle_pre_okww_error("OK-WW 启动失败", e=e):
-                    message = (
-                        "无法确认旧 OK-WW 进程已退出，停止重试，"
-                        "请检查残留进程及结束进程的权限"
-                    )
-                    await self.cur_user_log.set_state(status=f"\n{message}")
-                    await self.cur_user_log.append_content(message)
-                    await self.cur_user_item.set_state(status="异常")
-                    await self._push_dispatch_log(message)
-                    break
+                await self.handle_pre_okww_error("OK-WW 启动失败", e=e)
                 if attempt < run_limit:
                     await self._push_dispatch_log(
                         f"OK-WW 启动失败，将在稍后重试 ({attempt}/{run_limit})"
@@ -1043,9 +1035,7 @@ class AutoProxyTask(OkwwProxyWorker):
                 )
                 # 通知放在最终判定处推送，避免与随后的成功结论互相矛盾
                 await self.notify_maintenance_skip(self._maintenance_reason)
-                await self.kill_managed_process(
-                    kill_game=self._game_management_enabled()
-                )
+                await self._confirm_stopped()
                 break
 
             if self.cur_user_log.status == "Success!":
@@ -1068,7 +1058,7 @@ class AutoProxyTask(OkwwProxyWorker):
             await self.script_info.set_log(
                 f"{self.cur_user_log.status}\n正在中止相关程序"
             )
-            await self.kill_managed_process(kill_game=self._game_management_enabled())
+            await self._confirm_stopped()
             try:
                 await Notify.send_notice(
                     LocalNotice(
@@ -1333,7 +1323,7 @@ class AutoProxyTask(OkwwProxyWorker):
                 ),
             )
         with suppress(Exception):
-            await self.kill_managed_process(kill_game=self._game_management_enabled())
+            await self._confirm_stopped()
 
         # 推送通知（复用 Notify）
         try:
@@ -1362,15 +1352,19 @@ class AutoProxyTask(OkwwProxyWorker):
                 return
             await asyncio.sleep(1)
         logger.warning(f"OK-WW 未在 {timeout}s 内自行退出，兜底强杀")
-        await self._kill_okww_process()
+        await self._confirm_stopped(stop_game=False)
 
-    async def _confirm_stopped(self) -> None:
-        if not await self.kill_managed_process(
-            kill_game=self._game_management_enabled()
-        ):
+    async def _confirm_stopped(self, *, stop_game: bool = True) -> None:
+        stopped = await self._kill_okww_process()
+        if stop_game and self._game_management_enabled():
+            try:
+                await self._kill_game_process()
+            except Exception as error:
+                logger.opt(exception=True).warning(f"清理鸣潮进程失败: {error}")
+        if not stopped:
             self.expander.hold_snapshot()
-            raise RuntimeError(
-                "无法确认 OK-WW 已停止写入，保留原始快照，请关闭脚本后恢复"
+            raise script_install.InstallUnsafeError(
+                "无法确认 OK-WW 已停止写入，已停止重试并保留原始快照，请关闭脚本后恢复"
             )
 
     async def _kill_okww_process(self) -> bool:
@@ -1405,7 +1399,7 @@ class AutoProxyTask(OkwwProxyWorker):
         stopped = True
         for path in paths:
             try:
-                if not await process.is_process_stopped(path):
+                if not await process.is_process_stopped(path, all_sessions=True):
                     stopped = False
                     logger.warning(f"无法确认进程已退出: {path}")
             except Exception as e:
@@ -1476,16 +1470,6 @@ class AutoProxyTask(OkwwProxyWorker):
                     await self._push_dispatch_log(message)
             except Exception as e:
                 logger.opt(exception=True).warning(f"关闭鸣潮官方启动器失败: {e}")
-
-    async def kill_managed_process(self, *, kill_game: bool = True) -> bool:
-        """中止相关程序，返回是否已确认 OK-WW 退出；游戏清理失败单独记录。"""
-        okww_stopped = await self._kill_okww_process()
-        if kill_game:
-            try:
-                await self._kill_game_process()
-            except Exception as e:
-                logger.opt(exception=True).warning(f"清理鸣潮进程失败: {e}")
-        return okww_stopped
 
     async def _wait_game_exit_before_next_user(self) -> None:
         """多账号切换：等上一账号的游戏完全退出后再进下个账号。

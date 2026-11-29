@@ -6,12 +6,14 @@ from contextlib import suppress
 from datetime import datetime
 
 from auto_mas_core.host.models_task import LogRecord, UserItem
+from auto_mas_core.host.services import script_install
 from auto_mas_core.host.utils import LOG_TYPE_NORMAL, get_logger, log_box
 from auto_mas_core.host.utils import constants as _utils_constants
 from auto_mas_core.host.utils import io as _utils_io
 
 from . import push_log
 from .AutoProxy import _OKWW_ERROR_PREFIX, AutoProxyTask
+from .tools.arguments import selects_native_batch
 from .tools.batch_config import (
     DAILY_TASK,
     completed_accounts,
@@ -60,7 +62,13 @@ class BatchProxyTask(AutoProxyTask):
 
     def _build_run_arguments(self) -> list[str]:
         if self.cur_user_config.Task.IfCustomArguments:
-            return super()._build_run_arguments()
+            arguments = super()._build_run_arguments()
+            if not selects_native_batch(arguments):
+                raise ValueError(
+                    "使用 ok-ww 切号时，请关闭自定义启动参数，"
+                    "或仅指定一个任务 -t MultiAccountConfigTask"
+                )
+            return arguments
         return ["-t", "MultiAccountConfigTask", "-e"]
 
     def snapshot_panels(self, now: datetime) -> dict[str, dict]:
@@ -318,7 +326,16 @@ class BatchProxyTask(AutoProxyTask):
         if self.log_monitor is not None:
             with suppress(Exception):
                 await self.log_monitor.stop()
-        await self._confirm_stopped()
+        try:
+            await self._confirm_stopped()
+        except script_install.InstallUnsafeError as error:
+            # 只用已观察的结论结算任务树，此时结果文件仍可能被旧进程写入。
+            for user in self.participants:
+                if user.status == "运行":
+                    await self.expander.record_user_state(
+                        user, status="异常", reason=str(error)
+                    )
+            raise
         # 中止可能发生在上游写回成功后、下一次日志回调前。
         if self.pending:
             try:

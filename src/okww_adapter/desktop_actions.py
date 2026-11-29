@@ -40,6 +40,11 @@ async def detect_desktop_maintenance(desktop, action, arguments):
 def run_action(action, arguments, *, on_log):
     from .tools import account_switch, launcher_start
 
+    arguments = dict(arguments)
+    for key in ("launcher_path", "client_path"):
+        if key in arguments:
+            arguments[key] = Path(arguments[key]) if arguments[key] else None
+
     try:
         if action == "okww_start_game":
             pid = launcher_start.start_game_via_launcher(**arguments, on_log=on_log)

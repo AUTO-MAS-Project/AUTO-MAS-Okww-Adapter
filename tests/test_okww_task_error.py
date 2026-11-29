@@ -155,7 +155,7 @@ async def test_okww_run_reports_error_and_only_retries_recoverable_failure(
     monkeypatch.setattr(proxy_module.AutoProxyTask, "set_okww", AsyncMock())
     start = AsyncMock()
     monkeypatch.setattr(proxy, "_start_okww_with_current_arguments", start)
-    monkeypatch.setattr(proxy, "kill_managed_process", AsyncMock())
+    monkeypatch.setattr(proxy, "_confirm_stopped", AsyncMock())
 
     await asyncio.wait_for(proxy.main_task(), timeout=3)
     if batch:
