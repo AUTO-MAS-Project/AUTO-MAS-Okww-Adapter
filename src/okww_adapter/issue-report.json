@@ -23,7 +23,8 @@
       "diagnosticDirectories": [
         "okww-account-switch",
         "okww-launcher-start"
-      ]
+      ],
+      "displayName": "OK-WW"
     }
   ]
 }
