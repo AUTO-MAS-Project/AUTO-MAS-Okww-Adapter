@@ -1,6 +1,5 @@
 """注册 Okww 托管、计划、原生配置会话和游戏维护入口。"""
 
-from pathlib import Path
 from typing import Any
 
 from auto_mas_core import Config, ScriptAdapterPlugin, ScriptTypeDecl, TaskMode
@@ -8,7 +7,6 @@ from fastapi import APIRouter
 
 from .api import router as editor
 from .config import OkwwConfig, OkwwUserConfig
-from .discovery import validate_root
 from .expander import OkwwExpander, OkwwUpdateExpander
 from .plan import OkwwPlanConfig
 from .tools.config_dir import import_config
@@ -46,11 +44,6 @@ class OkwwAdapter(ScriptAdapterPlugin):
         restore_pools=tuple(RESTORE_POOLS),
         new_user_defaults=lambda: {"Info": {"Base": "native", "IfQuickConfig": False}},
     )
-
-    def validate_update(self, data: dict[str, Any]) -> None:
-        path = data.get("Info", {}).get("RootPath")
-        if path:
-            validate_root(Path(path))
 
     async def import_config(self, script, target_directory, *, user_id=None):
         await import_config(script, target_directory, user_id=user_id)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 
@@ -15,12 +16,14 @@ from auto_mas_core.host.config import (
     HostBlock,
     NodeState,
     PluginBlock,
+    UiVisibility,
     Virtual,
     collection,
     encrypted,
     legacy,
     ref,
     ui,
+    ui_visibility,
     virtual_field,
 )
 from auto_mas_core.host.config_types import CliArgumentString, FilePath, FolderPath
@@ -41,6 +44,8 @@ from pydantic import (
     Field,
     SerializationInfo,
     SerializerFunctionWrapHandler,
+    ValidationInfo,
+    field_validator,
     model_serializer,
 )
 
@@ -50,12 +55,15 @@ from .plan import OkwwPlanConfig, OkwwTaskFields
 class OkwwUserConfig(UserEntry):
     "OK-WW 账号配置（ok-script 线）"
 
-    ui_native_session = "config"
+    @ui_visibility("action.edit_native")
+    def _edit_native_visibility(self) -> UiVisibility:
+        return self.native_config_visibility()
+
     ui_auto_save: ClassVar[bool] = True
     ui_blocks = (
         HostBlock("game_binding"),
         DeclarativeBlock(("Info",)),
-        HostBlock("native_session"),
+        DeclarativeBlock(("action",)),
         HostBlock("config_restore"),
         PluginBlock("tasks", fallback_groups=("Task",)),
         DeclarativeBlock(("Notify",)),
@@ -269,14 +277,17 @@ class OkwwUserConfig(UserEntry):
 class OkwwConfig(ScriptEntry):
     "OK-WW 配置（ok-script 线）"
 
-    ui_native_session = "config"
+    @ui_visibility("action.edit_native")
+    def _edit_native_visibility(self) -> UiVisibility:
+        return self.native_config_visibility()
+
     ui_auto_save: ClassVar[bool] = True
     ui_blocks = (
         PluginBlock("install", fallback_groups=("Info",)),
         DeclarativeBlock(("Game",)),
         HostBlock("game_binding"),
         DeclarativeBlock(("Run",)),
-        HostBlock("native_session"),
+        DeclarativeBlock(("action",)),
         HostBlock("maintenance"),
     )
 
@@ -341,6 +352,17 @@ class OkwwConfig(ScriptEntry):
         RootPath: FolderPath = Field(
             default_factory=lambda: None, description="OK-WW 脚本根目录"
         )
+
+        @field_validator("RootPath", mode="before")
+        @classmethod
+        def validate_root_path(
+            cls, path: str | Path | None, info: ValidationInfo
+        ) -> str | Path | None:
+            from .discovery import validate_root
+
+            if info.context and info.context.get("config_update") and path:
+                validate_root(Path(path))
+            return path
 
     Info: InfoFields = Field(default_factory=InfoFields)
 
