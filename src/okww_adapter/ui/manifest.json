@@ -3,20 +3,23 @@
   "pages": {
     "install": {
       "web": {
-        "entry": "install.html",
-        "panelApi": 1
+        "entry": "install.js",
+        "panelApi": 2,
+        "styles": ["panel.css"]
       }
     },
     "tasks": {
       "web": {
-        "entry": "tasks.html",
-        "panelApi": 1
+        "entry": "tasks.js",
+        "panelApi": 2,
+        "styles": ["panel.css"]
       }
     },
     "plan": {
       "web": {
-        "entry": "plan.html",
-        "panelApi": 1
+        "entry": "plan.js",
+        "panelApi": 2,
+        "styles": ["panel.css"]
       }
     }
   },
