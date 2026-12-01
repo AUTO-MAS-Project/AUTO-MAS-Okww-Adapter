@@ -1,101 +1,74 @@
-body {
-  margin: 0;
+.okww-panel .okww-alert {
+  margin-bottom: 14px;
 }
-#panel {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  min-inline-size: 0;
+
+.okww-panel .okww-full-width {
+  width: 100%;
 }
-#panel > * + * {
-  margin-top: 12px;
-}
-.toolbar,
-.choices,
-.arguments {
+
+.okww-panel .okww-toolbar,
+.okww-panel .okww-choices {
   display: flex;
-  gap: 8px;
   flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
 }
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: 14px;
+
+.okww-panel .okww-candidates {
+  margin-top: 12px;
 }
-.field {
-  display: grid;
-  align-content: start;
-  gap: 5px;
+
+.okww-panel .okww-switch-row {
+  margin-bottom: 16px;
 }
-label,
-legend {
-  color: var(--mas-text-primary);
+
+.okww-panel .okww-plan-field-card {
+  padding: 12px 14px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg, 8px);
+  background: var(--ant-color-fill-quaternary);
 }
-button,
-select,
-input,
-textarea {
-  font: inherit;
-  color: var(--mas-text-primary);
+
+.okww-panel .okww-override-check {
+  margin-bottom: 8px;
 }
-button,
-select,
-input:not([type='checkbox']),
-textarea {
-  border: 1px solid var(--mas-border);
-  border-radius: var(--mas-radius);
-  background: var(--mas-bg-elevated);
-  padding: 5px 9px;
-  min-width: 0;
+
+.okww-panel .okww-table-scroll {
+  overflow-x: auto;
 }
-button {
-  cursor: pointer;
-}
-button[aria-selected='true'] {
-  color: var(--mas-primary);
-  border-color: var(--mas-primary);
-}
-:disabled {
-  cursor: not-allowed;
-  opacity: 0.72;
-}
-.choices label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-#status {
-  color: var(--mas-danger);
-  margin: 0;
-}
-#status:not(:empty) {
-  margin-top: 10px;
-}
-.hint {
-  color: var(--mas-text-secondary);
-}
-textarea {
-  min-height: 64px;
-  resize: vertical;
-}
-.table-scroll {
-  overflow: auto;
-}
-table {
+
+.okww-panel .okww-plan-table {
   width: 100%;
   border-collapse: collapse;
 }
-th,
-td {
-  padding: 6px;
+
+.okww-panel .okww-plan-table th,
+.okww-panel .okww-plan-table td {
+  padding: 8px 10px;
   text-align: start;
-  border-bottom: 1px solid var(--mas-border);
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  vertical-align: middle;
 }
 
-.quick-fields {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  min-width: 0;
+.okww-panel .okww-plan-table th {
+  color: var(--ant-color-text-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.okww-panel .okww-quick-select {
+  min-width: 130px;
+  width: 100%;
+}
+
+.okww-panel .okww-quick-details summary {
+  cursor: pointer;
+  color: var(--ant-color-text);
+}
+
+.okww-panel .okww-quick-details-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
