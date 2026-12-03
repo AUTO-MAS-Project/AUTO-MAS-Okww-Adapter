@@ -105,6 +105,7 @@
   "plugins.okww_adapter.script.config.Run.ProxyTimesLimit.label": "1日の実行回数上限",
   "plugins.okww_adapter.script.config.Run.RunTimeLimit.label": "ログ更新の待機時間（分）",
   "plugins.okww_adapter.script.config.Run.RunTimesLimit.label": "最大試行回数",
+  "plugins.okww_adapter.user.config.Info.Tag.label": "アカウントタグ",
   "plugins.okww_adapter.user.config.Info.Name.label": "アカウント名",
   "plugins.okww_adapter.user.config.Info.Notes.label": "メモ",
   "plugins.okww_adapter.user.config.Info.RemainedDay.label": "残り日数",
