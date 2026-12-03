@@ -105,6 +105,7 @@
   "plugins.okww_adapter.script.config.Run.ProxyTimesLimit.label": "每日代理次数上限",
   "plugins.okww_adapter.script.config.Run.RunTimeLimit.label": "日志无进展超时（分钟）",
   "plugins.okww_adapter.script.config.Run.RunTimesLimit.label": "最多尝试次数",
+  "plugins.okww_adapter.user.config.Info.Tag.label": "账号标签",
   "plugins.okww_adapter.user.config.Info.Name.label": "账号名称",
   "plugins.okww_adapter.user.config.Info.Notes.label": "备注",
   "plugins.okww_adapter.user.config.Info.RemainedDay.label": "剩余天数",

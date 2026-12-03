@@ -105,6 +105,7 @@
   "plugins.okww_adapter.script.config.Run.ProxyTimesLimit.label": "Daily run limit",
   "plugins.okww_adapter.script.config.Run.RunTimeLimit.label": "Log inactivity timeout (minutes)",
   "plugins.okww_adapter.script.config.Run.RunTimesLimit.label": "Maximum attempts",
+  "plugins.okww_adapter.user.config.Info.Tag.label": "Account tags",
   "plugins.okww_adapter.user.config.Info.Name.label": "Account name",
   "plugins.okww_adapter.user.config.Info.Notes.label": "Notes",
   "plugins.okww_adapter.user.config.Info.RemainedDay.label": "Remaining days",
