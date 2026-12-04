@@ -22,6 +22,7 @@ from auto_mas_core.host.config import (
     encrypted,
     legacy,
     ref,
+    trigger_field,
     ui,
     ui_visibility,
     virtual_field,
@@ -58,6 +59,20 @@ class OkwwUserConfig(UserEntry):
     @ui_visibility("action.edit_native")
     def _edit_native_visibility(self) -> UiVisibility:
         return self.native_config_visibility()
+
+    @ui_visibility("action.import_native")
+    def _import_native_visibility(self) -> UiVisibility:
+        return (
+            UiVisibility.HIDE
+            if self.Info.Base == _utils_constants.BASE_NATIVE
+            else UiVisibility.SHOW
+        )
+
+    @trigger_field("action.import_native", finish_on_cancel=True)
+    async def import_native(self) -> None:
+        from .tools.config_dir import import_native_config
+
+        await import_native_config(self)
 
     ui_auto_save: ClassVar[bool] = True
     ui_blocks = (
@@ -280,6 +295,16 @@ class OkwwConfig(ScriptEntry):
     @ui_visibility("action.edit_native")
     def _edit_native_visibility(self) -> UiVisibility:
         return self.native_config_visibility()
+
+    @ui_visibility("action.import_native")
+    def _import_native_visibility(self) -> UiVisibility:
+        return UiVisibility.SHOW if self.Info.RootPath else UiVisibility.HIDE
+
+    @trigger_field("action.import_native", finish_on_cancel=True)
+    async def import_native(self) -> None:
+        from .tools.config_dir import import_native_config
+
+        await import_native_config(self)
 
     ui_auto_save: ClassVar[bool] = True
     ui_blocks = (

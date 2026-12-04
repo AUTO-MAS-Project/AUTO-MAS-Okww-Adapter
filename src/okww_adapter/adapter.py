@@ -9,7 +9,6 @@ from .api import router as editor
 from .config import OkwwConfig, OkwwUserConfig
 from .expander import OkwwExpander, OkwwUpdateExpander
 from .plan import OkwwPlanConfig
-from .tools.config_dir import import_config
 from .tools.restore_service import RESTORE_POOLS
 
 router = APIRouter()
@@ -44,9 +43,6 @@ class OkwwAdapter(ScriptAdapterPlugin):
         restore_pools=tuple(RESTORE_POOLS),
         new_user_defaults=lambda: {"Info": {"Base": "native", "IfQuickConfig": False}},
     )
-
-    async def import_config(self, script, target_directory, *, user_id=None):
-        await import_config(script, target_directory, user_id=user_id)
 
     async def pre_enable(self) -> None:
         references = {"PlanConfig": Config.PlanConfig, "games": Config.GameConfig}
