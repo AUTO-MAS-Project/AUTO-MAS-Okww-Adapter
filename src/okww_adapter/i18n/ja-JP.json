@@ -146,5 +146,11 @@
   "plugins.okww_adapter.user.config.Notify.PushLogMode.options.汇总": "要約",
   "plugins.okww_adapter.plan.config.Info.Mode.options.ALL": "全日共通",
   "plugins.okww_adapter.plan.config.Info.Mode.options.Weekly": "週間",
-  "plugins.okww_adapter.plan.config.Info.Mode.options.Rotate": "日数ローテーション"
+  "plugins.okww_adapter.plan.config.Info.Mode.options.Rotate": "日数ローテーション",
+  "plugins.okww_adapter.scripts.type.Okww": "ok-ww",
+  "plugins.okww_adapter.scripts.create.typeDesc.Okww": "ok-script 専用のタスクランナー",
+  "plugins.okww_adapter.comp.configureOkWw": "ok-ww を設定",
+  "plugins.okww_adapter.scripts.mask.okwwTitle": "ok-ww の設定中です",
+  "plugins.okww_adapter.scripts.mask.okwwDesc": "ok-ww の画面で設定を完了してください。",
+  "plugins.okww_adapter.scripts.mask.okwwUnlockTip": "終わったら「設定を保存」を押してこのセッションを終了してください。"
 }
