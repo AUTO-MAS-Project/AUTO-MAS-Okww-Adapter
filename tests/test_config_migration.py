@@ -19,6 +19,7 @@ from okww_adapter.config import OkwwConfig
 )
 async def test_builtin_accounts_survive_plugin_save_and_reload(old_game, method):
     script_id, first_id, second_id, hook = (uuid4() for _ in range(4))
+    custom_arguments = '-t MultiAccountConfigTask --profile "Second account"'
     users = {
         "order": [
             {"uid": str(uid), "type": "OkwwUserConfig"} for uid in (first_id, second_id)
@@ -34,7 +35,9 @@ async def test_builtin_accounts_survive_plugin_save_and_reload(old_game, method)
             str(second_id): {
                 "Info": {"Name": "独立账号", "Mode": "详细"},
                 "Task": {
-                    "NativeConfigs": {"Character Config.json": {"future-option": 15}}
+                    "IfCustomArguments": True,
+                    "CustomArguments": custom_arguments,
+                    "NativeConfigs": {"Character Config.json": {"future-option": 15}},
                 },
                 "Data": {"ProxyTimes": 2},
             },
@@ -61,7 +64,10 @@ async def test_builtin_accounts_survive_plugin_save_and_reload(old_game, method)
     assert list(saved.users.keys()) == [first_id, second_id]
     assert saved.users[first_id].Info.Base == "native"
     assert saved.users[first_id].Info.IfQuickConfig is False
+    assert saved.users[first_id].Task.IfCustomArguments is False
     assert saved.users[first_id].Notify_CustomWebhooks[hook].Info.Name == "测试通知"
     second = saved.users[second_id]
     assert second.Info.Base == "independent" and second.Data.ProxyTimes == 2
+    assert second.Task.IfCustomArguments is True
+    assert second.Task.CustomArguments == custom_arguments
     assert second.Task.NativeConfigs == {"Character Config.json": {"future-option": 15}}
