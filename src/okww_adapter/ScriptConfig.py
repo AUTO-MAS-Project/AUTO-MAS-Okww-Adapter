@@ -65,8 +65,8 @@ class ScriptConfigTask(ScriptConfigWorker):
     快照还原（临时注入，看完还原）。
     """
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.panel_user: OkwwUserConfig | None = None
         self.panel_originals: dict[str, bytes | None] = {}
         self.panel_plan: dict[str, dict] = {}

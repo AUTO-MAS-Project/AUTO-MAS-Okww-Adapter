@@ -3,10 +3,20 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 
-from auto_mas_core import Config, DesktopSessionRunFields, ScriptEntry, UserEntry
+from auto_mas_core import (
+    AccountGameBinding,
+    Config,
+    DesktopSessionRunFields,
+    GameBinding,
+    ScriptEntry,
+    TaskMode,
+    Trigger,
+    UserEntry,
+)
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
@@ -15,12 +25,15 @@ from auto_mas_core.host.config import (
     HostBlock,
     NodeState,
     PluginBlock,
+    UiVisibility,
     Virtual,
     collection,
     encrypted,
     legacy,
     ref,
+    trigger_field,
     ui,
+    ui_visibility,
     virtual_field,
 )
 from auto_mas_core.host.config_types import CliArgumentString, FilePath, FolderPath
@@ -41,6 +54,8 @@ from pydantic import (
     Field,
     SerializationInfo,
     SerializerFunctionWrapHandler,
+    ValidationInfo,
+    field_validator,
     model_serializer,
 )
 
@@ -50,12 +65,41 @@ from .plan import OkwwPlanConfig, OkwwTaskFields
 class OkwwUserConfig(UserEntry):
     "OK-WW 账号配置（ok-script 线）"
 
-    ui_native_session = "config"
+    game: Annotated[
+        AccountGameBinding, ui(visibility=lambda entry: entry._game_visibility())
+    ] = Field(default_factory=AccountGameBinding)
+
+    def _game_visibility(self) -> UiVisibility:
+        script = self.parent.parent if self.parent is not None else None
+        return (
+            UiVisibility.SHOW
+            if script is not None and script.Game.Enabled
+            else UiVisibility.HIDE
+        )
+
+    @ui_visibility("action.edit_native")
+    def _edit_native_visibility(self) -> UiVisibility:
+        return self.native_config_visibility()
+
+    @ui_visibility("action.import_native")
+    def _import_native_visibility(self) -> UiVisibility:
+        return (
+            UiVisibility.HIDE
+            if self.Info.Base == _utils_constants.BASE_NATIVE
+            else UiVisibility.SHOW
+        )
+
+    @trigger_field("action.import_native", finish_on_cancel=True)
+    async def import_native(self) -> None:
+        from .tools.config_dir import import_native_config
+
+        await import_native_config(self)
+
     ui_auto_save: ClassVar[bool] = True
     ui_blocks = (
         HostBlock("game_binding"),
         DeclarativeBlock(("Info",)),
-        HostBlock("native_session"),
+        DeclarativeBlock(("action",)),
         HostBlock("config_restore"),
         PluginBlock("tasks", fallback_groups=("Task",)),
         DeclarativeBlock(("Notify",)),
@@ -269,15 +313,56 @@ class OkwwUserConfig(UserEntry):
 class OkwwConfig(ScriptEntry):
     "OK-WW 配置（ok-script 线）"
 
-    ui_native_session = "config"
+    game: Annotated[
+        GameBinding,
+        ui(
+            visibility=lambda entry: (
+                UiVisibility.SHOW if entry.Game.Enabled else UiVisibility.HIDE
+            )
+        ),
+    ] = Field(default_factory=GameBinding)
+
+    class Action(ScriptEntry.Action):
+        update_game: Trigger = Field(default=None, description="检查鸣潮客户端更新")
+
+    action: Action = Field(default_factory=Action)
+
+    @trigger_field("action.update_game", finish_on_cancel=True)
+    async def update_game(self) -> None:
+        from auto_mas_core.host.core import TaskManager
+
+        await TaskManager.start(
+            TaskMode.SCRIPT_CONFIG,
+            {
+                0: {
+                    "uid": str(self.uid),
+                    "children": {0: {"uid": "default"}},
+                    "params": {"operation": "update_game"},
+                }
+            },
+        )
+
+    @ui_visibility("action.edit_native")
+    def _edit_native_visibility(self) -> UiVisibility:
+        return self.native_config_visibility()
+
+    @ui_visibility("action.import_native")
+    def _import_native_visibility(self) -> UiVisibility:
+        return UiVisibility.SHOW if self.Info.RootPath else UiVisibility.HIDE
+
+    @trigger_field("action.import_native", finish_on_cancel=True)
+    async def import_native(self) -> None:
+        from .tools.config_dir import import_native_config
+
+        await import_native_config(self)
+
     ui_auto_save: ClassVar[bool] = True
     ui_blocks = (
         PluginBlock("install", fallback_groups=("Info",)),
         DeclarativeBlock(("Game",)),
         HostBlock("game_binding"),
         DeclarativeBlock(("Run",)),
-        HostBlock("native_session"),
-        HostBlock("maintenance"),
+        DeclarativeBlock(("action",)),
     )
 
     class GameFields(ConfigGroup):
@@ -341,6 +426,17 @@ class OkwwConfig(ScriptEntry):
         RootPath: FolderPath = Field(
             default_factory=lambda: None, description="OK-WW 脚本根目录"
         )
+
+        @field_validator("RootPath", mode="before")
+        @classmethod
+        def validate_root_path(
+            cls, path: str | Path | None, info: ValidationInfo
+        ) -> str | Path | None:
+            from .discovery import validate_root
+
+            if info.context and info.context.get("config_update") and path:
+                validate_root(Path(path))
+            return path
 
     Info: InfoFields = Field(default_factory=InfoFields)
 

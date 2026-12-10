@@ -8,9 +8,10 @@ from unittest.mock import AsyncMock
 
 import numpy as np
 import pytest
+from auto_mas_core import TRIGGER_TICKET, DeviceHandle
+
 from app.models.task import TaskItem, TaskScriptItem, TaskUserItem
 from app.task.history_core import TaskHistorySession
-
 from okww_adapter.config import OkwwConfig, OkwwUserConfig
 from okww_adapter.expander import OkwwExpander
 from okww_adapter.tools.installation import NativeSnapshot
@@ -47,7 +48,6 @@ async def test_desktop_login_maintenance_skips_proxy_without_retry(
     monkeypatch, tmp_path, maintenance_screen
 ):
     from app.utils import ProcessManager
-
     from okww_adapter import AutoProxy as proxy_module
     from okww_adapter.tools import launcher_start
 
@@ -116,6 +116,9 @@ async def test_desktop_login_maintenance_skips_proxy_without_retry(
     expander.snapshot = NativeSnapshot(tmp_path)
     expander.history = TaskHistorySession(script.task_info)
     proxy = proxy_module.AutoProxyTask(expander, user, account)
+    proxy.device = DeviceHandle(
+        control=SimpleNamespace(), ticket=TRIGGER_TICKET, device_uid=uuid.uuid4()
+    )
     proxy.game_manager = game
     proxy.game_process_path = tmp_path / "Client-Win64-Shipping.exe"
 

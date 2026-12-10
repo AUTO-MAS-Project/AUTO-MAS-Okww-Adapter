@@ -1,13 +1,14 @@
 """在同一物理安装独占期间执行 ok-ww，按真实账号节点记录批次结果。"""
 
 import asyncio
-from contextlib import ExitStack
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from auto_mas_core import TaskMode, UserExpander
+from auto_mas_core import TaskMode, UiVisibility, UserExpander
+from auto_mas_core.devices.task import acquire_configured_device
 from auto_mas_core.host.config import config_manager
-from auto_mas_core.host.core import Notify, Publisher
+from auto_mas_core.host.core import GameManager, History, Notify, Publisher
 from auto_mas_core.host.core_notify_report import (
     render_aggregate_push_log,
     render_scatter_push_log,
@@ -19,9 +20,15 @@ from auto_mas_core.host.models_notification_report import (
     TaskResultReport,
     UserReportText,
 )
-from auto_mas_core.host.models_schema import WSTaskConfigDiscardedData, WSTaskNoticeData
+from auto_mas_core.host.models_schema import (
+    HistoryWrite,
+    WSTaskConfigDiscardedData,
+    WSTaskNoticeData,
+)
 from auto_mas_core.host.services import script_install
+from auto_mas_core.host.task_client import ClientProcess
 from auto_mas_core.host.utils import LOG_TYPE_ERROR, constants, get_logger, log_box
+from auto_mas_core.services import wait_until_settled
 
 from .AutoProxy import _OKWW_REL_APP_JSON, _OKWW_REL_EXE, AutoProxyTask
 from .BatchProxy import BatchProxyTask
@@ -42,11 +49,12 @@ class AccountReport:
 
 
 class OkwwExpander(UserExpander):
-    defer_game_session = True
-    maintenance = False
-
-    def __init__(self, script, config):
-        super().__init__(script, config)
+    def __init__(self, script, config, *, device=None):
+        super().__init__(script, config, device=device)
+        self._manual_update = (
+            self.task_info.mode == TaskMode.SCRIPT_CONFIG
+            and self.context.params.get("operation") == "update_game"
+        )
         self._access = ExitStack()
         self.snapshot = None
         self._ran_proxy = False
@@ -71,7 +79,7 @@ class OkwwExpander(UserExpander):
 
     async def prepare(self):
         root = self.script_config.Info.RootPath
-        if self.maintenance:
+        if self._manual_update:
             if not self.script_config.Game.Enabled:
                 raise ValueError("请先在托管配置中启用游戏配置")
             if root is not None:
@@ -91,16 +99,18 @@ class OkwwExpander(UserExpander):
         except OSError as error:
             logger.warning(f"无法归档 OK-WW 原生配置：{error}")
 
-    def build_worker(self, user, config):
-        if self.maintenance:
-            return WuwaUpdateTask(self, user, config)
+    def build_worker(self, user, config, *, device=None):
+        if self._manual_update:
+            return WuwaUpdateTask(self, user, config, device=None)
         if self.task_info.mode == TaskMode.SCRIPT_CONFIG:
-            return ScriptConfigTask(self, user, config)
+            return ScriptConfigTask(self, user, config, device=device)
         if self.task_info.mode == TaskMode.SCRIPT_VIEW:
-            return ScriptViewTask(self, user, config)
+            return ScriptViewTask(self, user, config, device=device)
         if self.script_config.Game.AccountSwitchMethod in {"OKWW", "OKWW_SINGLE"}:
-            return BatchProxyTask(self, user, config, participants=[user])
-        return AutoProxyTask(self, user, config)
+            return BatchProxyTask(
+                self, user, config, participants=[user], device=device
+            )
+        return AutoProxyTask(self, user, config, device=device)
 
     async def account_ready(self, worker):
         reason = await worker.check_account()
@@ -139,6 +149,53 @@ class OkwwExpander(UserExpander):
                 raise RuntimeError("脚本进程未确认退出，后续账号已停止")
             self.snapshot.restore()
 
+    @asynccontextmanager
+    async def _lock_accounts(self, users):
+        remaining = dict.fromkeys(user.info.user_id for user in users)
+        if len(remaining) != len(users) or "default" in remaining:
+            raise ValueError("OK-WW多实例运行需要不同的真实账号")
+        last_message = None
+        while True:
+            if self.task_info.info.status == "cancelled":
+                raise asyncio.CancelledError
+            async with AsyncExitStack() as locks:
+                locked = []
+                for user in users:
+                    if user.info.user_id not in remaining:
+                        continue
+                    entry = self.resolve_user(user)
+                    if entry is None:
+                        remaining.pop(user.info.user_id)
+                        await self.record_user_state(
+                            user, status="异常", reason="账号配置已删除或替换"
+                        )
+                        continue
+                    ticket = await entry.try_lock_x(cascade=True)
+                    if ticket is None:
+                        waiting = user
+                        break
+                    locks.push_async_callback(entry.unlock, ticket)
+                    if self.resolve_user(user) is not entry:
+                        remaining.pop(user.info.user_id)
+                        await self.record_user_state(
+                            user, status="异常", reason="账号配置已删除或替换"
+                        )
+                    elif not self.can_run_user(entry):
+                        remaining.pop(user.info.user_id)
+                        await self.record_user_state(
+                            user, status="跳过", reason="账号已禁用或剩余天数不足"
+                        )
+                    else:
+                        locked.append((user, entry))
+                else:
+                    yield tuple(locked)
+                    return
+            message = f"等待OK-WW批次账号「{waiting.info.name}」释放配置锁。"
+            if message != last_message:
+                await self.script_info.append_log(message + "\n")
+                last_message = message
+            await asyncio.sleep(1)
+
     async def dispatch_users(self, users):
         if (
             self.task_info.mode != TaskMode.AUTO_PROXY
@@ -146,15 +203,13 @@ class OkwwExpander(UserExpander):
         ):
             await super().dispatch_users(users)
             return
-        async with self.lock_user_group(users) as locked:
+        async with self._lock_accounts(users) as locked:
             candidates = []
             keys = set()
             duplicate = False
             for user, config in locked:
                 worker = self.build_worker(user, config)
                 try:
-                    if self.game_session is not None:
-                        await self.game_session.select(config)
                     if await self.account_ready(worker):
                         key = normalize_account_key(config.Info.Id)
                         duplicate |= key in keys
@@ -162,9 +217,6 @@ class OkwwExpander(UserExpander):
                         candidates.append(worker)
                 except (ValueError, OSError, RuntimeError) as error:
                     await self.record_user_state(user, status="异常", reason=str(error))
-                finally:
-                    if self.game_session is not None:
-                        await self.game_session.release()
             if duplicate:
                 for worker in candidates:
                     await self.record_user_state(
@@ -205,20 +257,53 @@ class OkwwExpander(UserExpander):
                     continue
                 first.participants = participants
                 first.panel_snapshots = snapshots
+                ticket = None
                 try:
-                    if self.game_session is not None:
-                        try:
-                            await self.game_session.select(first.user_config)
-                        except Exception as error:
-                            for user in participants:
-                                await self.record_user_state(
-                                    user, status="异常", reason=str(error)
+                    try:
+                        if (
+                            first.user_config._ui_visibility("game", "game_id")
+                            == UiVisibility.HIDE
+                        ):
+                            device = None
+                        elif first.user_config.game.game_id == "@parent":
+                            device = self.device
+                        else:
+                            ticket, device = await acquire_configured_device(
+                                first.user_config,
+                                subscriber_id=self.task_info.uid,
+                                usage=self.script_info.info.name,
+                            )
+                        first.device = device
+                        first.game_manager = (
+                            ClientProcess(device=device)
+                            if self.script_config.Game.Enabled
+                            else None
+                        )
+                    except Exception as error:
+                        for user in participants:
+                            await self.record_user_state(
+                                user, status="异常", reason=str(error)
+                            )
+                            try:
+                                await History.record(
+                                    HistoryWrite(
+                                        time=datetime.now().astimezone(),
+                                        username=user.info.name,
+                                        script_name=self.script_info.info.name,
+                                        status="error",
+                                        message=f"账号游戏资源准备失败，未进入 OK-WW 批次：{error}",
+                                        logs=self.script_info.current.log + str(error),
+                                    )
                                 )
-                            continue
+                            except Exception as failure:
+                                logger.warning(f"资源准备失败历史保存失败：{failure}")
+                        continue
                     await self._run_proxy(first)
                 finally:
-                    if self.game_session is not None:
-                        await self.game_session.release()
+                    if ticket is not None:
+                        await wait_until_settled(
+                            asyncio.create_task(GameManager.unsubscribe(ticket))
+                        )
 
     async def finish(self):
         try:
@@ -230,7 +315,7 @@ class OkwwExpander(UserExpander):
                     type=protocol.TASK_CONFIG_DISCARDED,
                     data=WSTaskConfigDiscardedData(reason=self._discard_reason),
                 )
-            if self.task_info.mode != TaskMode.AUTO_PROXY or self.maintenance:
+            if self.task_info.mode != TaskMode.AUTO_PROXY:
                 return
             await config_manager.flush()
             users = self.script_info.user_list
@@ -309,7 +394,3 @@ class OkwwExpander(UserExpander):
                 )
         finally:
             self._access.close()
-
-
-class OkwwUpdateExpander(OkwwExpander):
-    maintenance = True

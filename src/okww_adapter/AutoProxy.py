@@ -225,11 +225,13 @@ def _configure_okww_launcher(script_root_path: Path) -> None:
 class AutoProxyTask(OkwwProxyWorker):
     """OK-WW 自动代理：拼 `-t N -e` 启动参数并监控日志"""
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.history = expander.history
-        self.game_manager = ClientProcess() if self.script_config.Game.Enabled else None
+        self.game_manager = (
+            ClientProcess(device=device) if self.script_config.Game.Enabled else None
+        )
         self._latest_timestamp = None
         self._last_progress = time.monotonic()
         self._launcher_started_at: float | None = None
@@ -302,9 +304,13 @@ class AutoProxyTask(OkwwProxyWorker):
 
         if self.script_config.Game.Enabled:
             launcher_path = Path(
-                str(client_launcher_path(self.script_config) or "").strip()
+                str(
+                    client_launcher_path(self.cur_user_config, device=self.device) or ""
+                ).strip()
             )
-            client_path = str(client_executable_path(self.script_config) or "").strip()
+            client_path = str(
+                client_executable_path(self.cur_user_config, device=self.device) or ""
+            ).strip()
             if client_path:
                 # 手动指定了客户端程序：以指定值为准，两种启动方式都认它（启动器
                 # 态只用它做已运行检测与收尾，更精确）；启动器路径仅服务 MAS 前置
@@ -414,6 +420,8 @@ class AutoProxyTask(OkwwProxyWorker):
         return "Pass"
 
     async def prepare(self):
+        if self.script_config.Game.Enabled and self.device is None:
+            raise ValueError("账号未选择游戏设备，请配置独立设备或继承托管设备")
         self.okww_process_manager = ProcessManager()
         self.wait_event = asyncio.Event()
 
@@ -617,7 +625,9 @@ class AutoProxyTask(OkwwProxyWorker):
         if self.launcher_path is None or not self.launcher_path.is_file():
             if (
                 self._game_launch_type() == "Client"
-                and not str(client_launcher_path(self.script_config) or "").strip()
+                and not str(
+                    client_launcher_path(self.cur_user_config, device=self.device) or ""
+                ).strip()
             ):
                 await self._push_dispatch_log(
                     "未配置官方启动器，跳过启动前更新检查并直接启动客户端"
