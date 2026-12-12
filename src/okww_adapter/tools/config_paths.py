@@ -7,6 +7,9 @@ from auto_mas_core.host.utils import constants as _utils_constants
 from .backup_archive import mas_config_dir, owner_for_mode
 
 _OKWW_REL_CONFIG_DIR = "data/apps/ok-ww/working/configs"
+# 固定安装布局由配置和运行入口共用，不为读取路径加载执行器与 OCR。
+_OKWW_REL_EXE = "ok-ww.exe"
+_OKWW_REL_APP_JSON = "data/apps/ok-ww/app.json"
 
 
 def _okww_config_base(raw: object) -> str:

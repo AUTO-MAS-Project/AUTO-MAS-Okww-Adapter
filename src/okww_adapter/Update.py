@@ -21,7 +21,6 @@ from pathlib import Path
 
 from auto_mas_core import ScriptConfigWorker
 from auto_mas_core.host.core import Publisher
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_schema import WSTaskNoticeData
 from auto_mas_core.host.task_client import client_executable_path, client_launcher_path
 from auto_mas_core.host.task_proxy_helpers import push_dispatch_log
@@ -67,6 +66,6 @@ class WuwaUpdateTask(ScriptConfigWorker):
         with suppress(Exception):
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 data=WSTaskNoticeData(level="error", message=f"鸣潮更新失败: {e}"),
             )
