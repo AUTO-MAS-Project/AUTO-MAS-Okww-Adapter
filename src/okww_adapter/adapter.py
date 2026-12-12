@@ -10,11 +10,15 @@ from .api import router as editor
 from .config import OkwwConfig, OkwwUserConfig
 from .discovery import validate_root
 from .expander import OkwwExpander, OkwwUpdateExpander
+from .panel_api import router as panel_router
 from .plan import OkwwPlanConfig
 from .tools.config_dir import import_config
 from .tools.restore_service import RESTORE_POOLS
 
 router = APIRouter()
+router.include_router(
+    panel_router, prefix="/api/plugin/okww_adapter", include_in_schema=False
+)
 router.include_router(
     editor, prefix="/api/plugin/okww_adapter", include_in_schema=False
 )
