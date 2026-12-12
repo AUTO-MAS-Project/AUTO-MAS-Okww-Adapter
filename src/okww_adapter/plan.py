@@ -9,8 +9,6 @@ from typing import Annotated, Any, ClassVar, Literal
 from auto_mas_core import PlanEntry
 from auto_mas_core.host.config import (
     ConfigGroup,
-    DeclarativeBlock,
-    PluginBlock,
     Virtual,
     virtual_field,
 )
@@ -186,17 +184,6 @@ class OkwwPlanConfig(PlanEntry):
         return key.model_dump(exclude_none=True)
 
     ui_auto_save: ClassVar[bool] = True
-    ui_blocks = (
-        DeclarativeBlock(("Info",)),
-        PluginBlock(
-            "plan",
-            fallback_groups=(
-                "ALL",
-                *calendar.day_name,
-                *(f"Day{i}" for i in range(1, 32)),
-            ),
-        ),
-    )
 
     class Metadata(PlanEntry.Info):
         name: Virtual[str] = None

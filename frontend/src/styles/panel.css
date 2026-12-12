@@ -1,0 +1,384 @@
+@scope (.mas-plugin-root[data-plugin-id="okww_adapter"]) {
+  .okww-page {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+  }
+
+  .okww-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .okww-control-row {
+    margin-block: 16px;
+  }
+
+  .okww-page .ant-alert + .ant-alert {
+    margin-top: 8px;
+  }
+
+  .okww-switch-option {
+    display: block;
+  }
+
+  .okww-control-hint {
+    display: block;
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--ant-color-text-secondary);
+  }
+
+  .okww-plan-error-alert {
+    margin-top: 8px;
+  }
+
+  .okww-import-row {
+    margin-top: -8px;
+    margin-bottom: 0;
+  }
+
+  .okww-maintenance-row {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin-top: 4px;
+  }
+
+  /* Unified two-column workbench frame (aligned with OK-NTE) */
+  .okww-editor-layout {
+    display: grid;
+    grid-template-columns: minmax(196px, 24%) minmax(0, 1fr);
+    min-height: 360px;
+    border: 1px solid var(--ant-color-border-secondary);
+    border-radius: 12px;
+    background: var(--ant-color-fill-quaternary);
+    overflow: hidden;
+  }
+
+  .okww-editor-nav {
+    min-width: 0;
+    padding: 14px 12px;
+    border-right: 1px solid var(--ant-color-border-secondary);
+    background: var(--ant-color-fill-quaternary);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .okww-nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .okww-nav-group-title {
+    padding: 4px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    color: var(--ant-color-text-secondary);
+  }
+
+  .okww-nav-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 12px;
+    border: 0;
+    border-left: 3px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ant-color-text);
+    font-size: 14px;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .okww-nav-item:hover {
+    background: var(--ant-color-primary-bg-hover);
+  }
+
+  .okww-nav-item--active {
+    border-left-color: var(--ant-color-primary);
+    background: var(--ant-color-primary-bg);
+    font-weight: 600;
+  }
+
+  .okww-nav-item-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .okww-editor-form {
+    min-width: 0;
+    padding: 16px 18px 18px 20px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .okww-form-header {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--ant-color-border-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .okww-form-header h4 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ant-color-text);
+  }
+
+  .okww-form-header code {
+    font-size: 12px;
+    color: var(--ant-color-text-tertiary);
+  }
+
+  .okww-editor-content {
+    flex: 1;
+    min-height: 0;
+    max-height: 600px;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding: 0 8px 4px 0;
+    scrollbar-gutter: stable;
+  }
+
+  .okww-detail-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--ant-color-border-secondary);
+  }
+
+  .okww-detail-header h3 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--ant-color-text);
+  }
+
+  .okww-plan-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .okww-detail-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .okww-plan-toolbar .ant-tag,
+  .okww-detail-title .ant-tag {
+    margin-inline-end: 0;
+  }
+
+  @media (max-width: 767px) {
+    .okww-editor-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .okww-editor-nav {
+      border-right: 0;
+      border-bottom: 1px solid var(--ant-color-border-secondary);
+    }
+
+    .okww-editor-form {
+      padding: 14px;
+    }
+  }
+
+  /* NativeConfigForm */
+  .native-config-shell {
+    width: 100%;
+    min-width: 0;
+    container-type: inline-size;
+    container-name: native-config;
+  }
+
+  .native-config-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+  }
+
+  .native-config-field--multiple {
+    grid-column: 1 / -1;
+  }
+
+  .native-config-field {
+    min-width: 0;
+  }
+
+  .native-config-field .declarative-control--compact > .ant-input-number {
+    width: 100%;
+  }
+
+  .native-config-fields .ant-form-item-label {
+    white-space: normal;
+  }
+
+  .native-config-fields .ant-form-item-label > label {
+    height: auto;
+  }
+
+  @container native-config (max-width: 640px) {
+    .native-config-fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 768px) {
+    .native-config-fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .native-checkboxes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+
+  .native-checkboxes .ant-checkbox-wrapper {
+    margin-inline-start: 0;
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  /* PlanTable */
+  .okww-plan-table .ant-table-tbody > .okww-current-row > .ant-table-cell {
+    background-color: var(--ant-color-primary-bg);
+  }
+
+  .okww-current-row .okww-day {
+    color: var(--ant-color-primary);
+    font-weight: 600;
+  }
+
+  .additional-task-editor {
+    width: 280px;
+  }
+
+  .additional-task-options {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .additional-task-options .ant-checkbox-wrapper {
+    margin-inline-start: 0;
+  }
+
+  .additional-task-footer {
+    margin-top: 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--ant-color-border-secondary);
+    text-align: right;
+  }
+
+  .additional-task-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .additional-task-trigger.inherit-option .additional-task-summary,
+  .additional-task-trigger.inherit-option .anticon {
+    color: var(--ant-color-text-placeholder);
+  }
+
+  .additional-task-summary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .plan-field {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .plan-field--inherited .ant-select-selection-item,
+  .inherit-option {
+    color: var(--ant-color-text-placeholder);
+  }
+
+  .not-applicable {
+    color: var(--ant-color-text-tertiary);
+  }
+
+  /* 网格承担字段边界，键盘聚焦仍提供清晰轮廓。 */
+  .plan-field:focus-within {
+    outline: 2px solid var(--ant-color-primary);
+    outline-offset: -2px;
+    border-radius: 4px;
+  }
+
+  .plan-field .ant-select-selection-item,
+  .plan-field .ant-input-number-input {
+    text-align: center;
+  }
+
+  /* 左右对称留出箭头位置，选中值按整列中心对齐。 */
+  .okww-plan-table .ant-select-single .ant-select-selector {
+    padding-inline: 24px;
+  }
+
+  .okww-plan-table .ant-select-single .ant-select-selector .ant-select-selection-item {
+    padding-inline: 0;
+  }
+
+  .okww-plan-table .ant-table-cell {
+    vertical-align: middle;
+  }
+
+  .okww-plan-table .ant-input-number-handler-wrap {
+    background: transparent;
+  }
+
+  /* OverrideField */
+  .override-input {
+    width: 100%;
+  }
+
+  .override-item {
+    margin-bottom: 16px;
+  }
+
+  .override-item:last-child {
+    margin-bottom: 0;
+  }
+
+  .override-item--label-only .ant-form-item-control {
+    display: none;
+  }
+
+  .override-item--label-only .ant-form-item-label {
+    padding-bottom: 0;
+  }
+}

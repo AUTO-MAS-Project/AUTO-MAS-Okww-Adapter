@@ -10,11 +10,8 @@ from auto_mas_core import Config, DesktopSessionRunFields, ScriptEntry, UserEntr
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
-    DeclarativeBlock,
     ExportContext,
-    HostBlock,
     NodeState,
-    PluginBlock,
     Virtual,
     collection,
     encrypted,
@@ -52,15 +49,6 @@ class OkwwUserConfig(UserEntry):
 
     ui_native_session = "config"
     ui_auto_save: ClassVar[bool] = True
-    ui_blocks = (
-        HostBlock("game_binding"),
-        DeclarativeBlock(("Info",)),
-        HostBlock("native_session"),
-        HostBlock("config_restore"),
-        PluginBlock("tasks", fallback_groups=("Task",)),
-        DeclarativeBlock(("Notify",)),
-        HostBlock("webhooks"),
-    )
 
     OKWW_TASK_BOOK: ClassVar = {1: "日常"}
 
@@ -271,14 +259,6 @@ class OkwwConfig(ScriptEntry):
 
     ui_native_session = "config"
     ui_auto_save: ClassVar[bool] = True
-    ui_blocks = (
-        PluginBlock("install", fallback_groups=("Info",)),
-        DeclarativeBlock(("Game",)),
-        HostBlock("game_binding"),
-        DeclarativeBlock(("Run",)),
-        HostBlock("native_session"),
-        HostBlock("maintenance"),
-    )
 
     class GameFields(ConfigGroup):
         AccountSwitchMethod: Annotated[

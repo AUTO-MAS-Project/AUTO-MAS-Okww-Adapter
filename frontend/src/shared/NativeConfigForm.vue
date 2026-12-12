@@ -1,0 +1,121 @@
+<template>
+  <div class="native-config-shell">
+    <div class="native-config-fields">
+      <div
+        v-for="field in visibleFields"
+        :key="field.name"
+        class="native-config-field"
+        :class="{ 'native-config-field--multiple': field.type === 'multi_selection' }"
+      >
+        <a-form-item
+          :label="label(field.name)"
+          :validate-status="errors[field.name] ? 'error' : undefined"
+          :help="errors[field.name]"
+        >
+          <template v-if="hints[field.name] || field.disabled" #extra>
+            <div v-if="hints[field.name]">{{ hints[field.name] }}</div>
+            <div v-if="field.disabled && !forcedFields.includes(field.name)">{{ t('core.edit.okwwPlanManaged') }}</div>
+          </template>
+          <DeclarativeControl
+            v-if="field.type === 'bool' || field.type === 'select'"
+            compact
+            :component="field.type === 'bool' ? 'switch' : field.type"
+            :label="label(field.name)"
+            :model-value="field.type === 'bool' ? values[field.name] === true : values[field.name]"
+            :disabled="disabled || field.disabled"
+            :options="optionsFor(field)"
+            :get-popup-container="resolvePluginPopupContainer"
+            @update:model-value="emit('change', field.name, $event)"
+          />
+          <a-checkbox-group
+            class="native-checkboxes"
+            v-else-if="field.type === 'multi_selection'"
+            :value="values[field.name] as string[]"
+            :disabled="disabled || field.disabled"
+            :options="optionsFor(field)"
+            @change="(value: unknown) => emit('change', field.name, value)"
+          />
+          <DeclarativeControl
+            v-else-if="field.type === 'number'"
+            component="number"
+            compact
+            :model-value="Number(values[field.name])"
+            :min="field.minimum"
+            :max="field.maximum"
+            :precision="field.integer ? 0 : undefined"
+            :disabled="disabled || field.disabled"
+            @update:model-value="$event !== null && emit('change', field.name, Number($event))"
+          />
+          <a-input
+            v-else-if="field.type === 'string'"
+            :value="drafts[field.name] ?? String(values[field.name] ?? '')"
+            :disabled="disabled || field.disabled"
+            @update:value="drafts[field.name] = $event"
+            @blur="saveString(field.name)"
+          />
+          <a-textarea
+            v-else
+            :value="drafts[field.name] ?? JSON.stringify(values[field.name], null, 2)"
+            :disabled="disabled || field.disabled"
+            :auto-size="{ minRows: 2, maxRows: 8 }"
+            @update:value="drafts[field.name] = $event"
+            @blur="saveJson(field.name)"
+          />
+        </a-form-item>
+      </div>
+    </div>
+  </div>
+</template>
+<script setup lang="ts">
+import { computed, reactive } from 'vue'
+import type { PluginPanelContext } from '@auto-mas/host'
+import { DeclarativeControl, resolvePluginPopupContainer } from '@auto-mas/controls'
+import { nativeLabel, translator, type NativeConfigField } from './nativeConfig'
+const props = withDefaults(
+  defineProps<{
+    hints?: Record<string, string>
+    forcedFields?: string[]
+    labels: Record<string, string>
+    fields: NativeConfigField[]
+    values: Record<string, unknown>
+    disabled: boolean
+    panel: PluginPanelContext
+  }>(),
+  { hints: () => ({}), forcedFields: () => [] }
+)
+const emit = defineEmits<{ change: [name: string, value: unknown] }>()
+const t = translator(props.panel)
+const drafts = reactive<Record<string, string>>({})
+const errors = reactive<Record<string, string>>({})
+const visibleFields = computed(() =>
+  props.fields.filter(
+    field => !field.parent || field.choices?.includes(String(props.values[field.parent]))
+  )
+)
+function label(name: string) {
+  return nativeLabel(t, props.labels, name)
+}
+function optionsFor(field: NativeConfigField) {
+  return (field.options ?? []).map(value => ({
+    value,
+    label: nativeLabel(t, props.labels, value, true),
+  }))
+}
+function saveString(name: string) {
+  if (!(name in drafts)) return
+  const value = drafts[name]!
+  delete drafts[name]
+  emit('change', name, value)
+}
+function saveJson(name: string) {
+  if (!(name in drafts)) return
+  try {
+    const value: unknown = JSON.parse(drafts[name]!)
+    errors[name] = ''
+    delete drafts[name]
+    emit('change', name, value)
+  } catch {
+    errors[name] = t('core.plan.oknte.invalidJson')
+  }
+}
+</script>
