@@ -21,7 +21,6 @@ from contextlib import suppress
 
 from auto_mas_core import ScriptConfigWorker, TaskMode
 from auto_mas_core.host.core import Publisher
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_schema import WSTaskNoticeData
 from auto_mas_core.host.utils import (
     BASE_INDEPENDENT,
@@ -65,8 +64,8 @@ class ScriptConfigTask(ScriptConfigWorker):
     快照还原（临时注入，看完还原）。
     """
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.panel_user: OkwwUserConfig | None = None
         self.panel_originals: dict[str, bytes | None] = {}
         self.panel_plan: dict[str, dict] = {}
@@ -250,7 +249,7 @@ class ScriptConfigTask(ScriptConfigWorker):
             await self._kill_processes()
         await Publisher.send(
             id=self.task_info.task_id,
-            type=protocol.TASK_NOTICE,
+            type="task.notice",
             data=WSTaskNoticeData(
                 level="error", message=f"OK-WW 设置任务出现异常: {e}"
             ),

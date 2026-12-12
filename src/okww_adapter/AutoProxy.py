@@ -30,7 +30,6 @@ from auto_mas_core.host.core_history import aggregate_data
 from auto_mas_core.host.core_notify_task_content import (
     build_user_statistics_payload as build_user_statistics_payload,
 )
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_notification import LocalNotice
 from auto_mas_core.host.models_schema import (
     HistoryAggregationItem,
@@ -88,7 +87,9 @@ from .tools.batch_logs import (
     NativeSwitchUnsupportedError,
 )
 from .tools.config_paths import (
+    _OKWW_REL_APP_JSON,
     _OKWW_REL_CONFIG_DIR,
+    _OKWW_REL_EXE,
     _okww_config_base,
     _okww_mas_config_dir,
 )
@@ -153,8 +154,6 @@ _OKWW_BATCH_LOG_SIGNS = {
 
 # ok-ww 项目结构固定相对路径（从 RootPath 派生，不依赖用户存储值）
 # ⚠️ 与前端 OkwwScriptEdit.vue 的 OKWW_EXE_NAME 保持同步，改这里时需同步改前端
-_OKWW_REL_EXE = "ok-ww.exe"
-_OKWW_REL_APP_JSON = "data/apps/ok-ww/app.json"
 _OKWW_REL_LOG_FILE = "data/apps/ok-ww/working/logs/ok-script.log"
 _OKWW_REL_PYTHONW = "data/apps/ok-ww/python/pythonw.exe"
 _OKWW_TRACK_PROCESS_NAME = "pythonw.exe"
@@ -225,11 +224,13 @@ def _configure_okww_launcher(script_root_path: Path) -> None:
 class AutoProxyTask(OkwwProxyWorker):
     """OK-WW 自动代理：拼 `-t N -e` 启动参数并监控日志"""
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.history = expander.history
-        self.game_manager = ClientProcess() if self.script_config.Game.Enabled else None
+        self.game_manager = (
+            ClientProcess(device=device) if self.script_config.Game.Enabled else None
+        )
         self._latest_timestamp = None
         self._last_progress = time.monotonic()
         self._launcher_started_at: float | None = None
@@ -302,9 +303,13 @@ class AutoProxyTask(OkwwProxyWorker):
 
         if self.script_config.Game.Enabled:
             launcher_path = Path(
-                str(client_launcher_path(self.script_config) or "").strip()
+                str(
+                    client_launcher_path(self.cur_user_config, device=self.device) or ""
+                ).strip()
             )
-            client_path = str(client_executable_path(self.script_config) or "").strip()
+            client_path = str(
+                client_executable_path(self.cur_user_config, device=self.device) or ""
+            ).strip()
             if client_path:
                 # 手动指定了客户端程序：以指定值为准，两种启动方式都认它（启动器
                 # 态只用它做已运行检测与收尾，更精确）；启动器路径仅服务 MAS 前置
@@ -414,6 +419,8 @@ class AutoProxyTask(OkwwProxyWorker):
         return "Pass"
 
     async def prepare(self):
+        if self.script_config.Game.Enabled and self.device is None:
+            raise ValueError("账号未选择游戏设备，请配置独立设备或继承托管设备")
         self.okww_process_manager = ProcessManager()
         self.wait_event = asyncio.Event()
 
@@ -576,7 +583,7 @@ class AutoProxyTask(OkwwProxyWorker):
             logger.warning(f"账号: {self.cur_user_uid} - {error_message}")
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 data=WSTaskNoticeData(level="error", message=error_message),
             )
         else:
@@ -585,7 +592,7 @@ class AutoProxyTask(OkwwProxyWorker):
             )
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 data=WSTaskNoticeData(level="error", message=f"{error_message}: {e}"),
             )
         error_detail = f"{error_message}: {e}" if e is not None else error_message
@@ -617,7 +624,9 @@ class AutoProxyTask(OkwwProxyWorker):
         if self.launcher_path is None or not self.launcher_path.is_file():
             if (
                 self._game_launch_type() == "Client"
-                and not str(client_launcher_path(self.script_config) or "").strip()
+                and not str(
+                    client_launcher_path(self.cur_user_config, device=self.device) or ""
+                ).strip()
             ):
                 await self._push_dispatch_log(
                     "未配置官方启动器，跳过启动前更新检查并直接启动客户端"
@@ -865,7 +874,7 @@ class AutoProxyTask(OkwwProxyWorker):
                     await self.cur_user_log.set_state(content=[f"游戏启动失败: {e}"])
                     await Publisher.send(
                         id=self.task_info.task_id,
-                        type=protocol.TASK_NOTICE,
+                        type="task.notice",
                         data=WSTaskNoticeData(
                             level="error", message=f"游戏启动失败: {e}"
                         ),
@@ -1317,7 +1326,7 @@ class AutoProxyTask(OkwwProxyWorker):
         with suppress(Exception):
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 data=WSTaskNoticeData(
                     level="error", message=f"OK-WW 自动代理任务出现异常: {e}"
                 ),

@@ -77,6 +77,25 @@ jobs:
                   ):
                       raise SystemExit(f"tags_i18n 缺少 {locale} 标签")
           PY
+      - name: 检出固定宿主以验证启动参数
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: AUTO-MAS-Project/AUTO-MAS
+          ref: e9a55e83ba4d1b3aa9fedf1c4f0dbf2137368943
+          path: test-host
+          persist-credentials: false
+      - name: 验证 wheel 的启动参数预览与旧账号保存
+        if: github.event_name == 'pull_request'
+        env:
+          AUTO_MAS_ENV: development
+          PYTHONPATH: ${{ github.workspace }}/test-host:${{ github.workspace }}/test-host/plugins/auto_mas_core/src
+        run: |
+          python -m pip install -r test-host/plugins/auto_mas_core/host-dependencies.txt pytest==9.1.1 pytest-asyncio==1.4.0
+          python -m pip install --no-deps dist/*.whl
+          python -m pytest -q \
+            tests/test_ui.py::test_startup_argument_preview_uses_installed_task_and_preserves_quoting \
+            tests/test_config_migration.py::test_builtin_accounts_survive_plugin_save_and_reload
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: python-distributions
@@ -85,7 +104,7 @@ jobs:
 
   publish:
     name: 发布到 PyPI
-    needs: build
+    needs: [build, mas-plugin-compliance-release]
     if: github.repository == 'AUTO-MAS-Project/AUTO-MAS-Okww-Adapter' && github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     environment:
@@ -100,3 +119,31 @@ jobs:
           path: dist/
       - name: 使用 Trusted Publishing 上传
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  mas-plugin-compliance:
+    name: MAS 插件合规检查（PR 观察）
+    needs: build
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml@e9a55e83ba4d1b3aa9fedf1c4f0dbf2137368943 # SDK 5.10.0b2.dev2
+    with:
+      wheel_artifact_name: python-distributions
+      expected_wheels: 1
+      host_sha: e9a55e83ba4d1b3aa9fedf1c4f0dbf2137368943
+      enforcement: shadow
+      release_mode: false
+
+  mas-plugin-compliance-release:
+    name: MAS 插件合规检查（发版门禁）
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    permissions:
+      contents: read
+    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml@e9a55e83ba4d1b3aa9fedf1c4f0dbf2137368943 # SDK 5.10.0b2.dev2
+    with:
+      wheel_artifact_name: python-distributions
+      expected_wheels: 1
+      host_sha: e9a55e83ba4d1b3aa9fedf1c4f0dbf2137368943
+      enforcement: enforce-new
+      release_mode: false

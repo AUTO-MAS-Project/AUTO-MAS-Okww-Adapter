@@ -105,6 +105,7 @@
   "plugins.okww_adapter.script.config.Run.ProxyTimesLimit.label": "1日の実行回数上限",
   "plugins.okww_adapter.script.config.Run.RunTimeLimit.label": "ログ更新の待機時間（分）",
   "plugins.okww_adapter.script.config.Run.RunTimesLimit.label": "最大試行回数",
+  "plugins.okww_adapter.user.config.Info.Tag.label": "アカウントタグ",
   "plugins.okww_adapter.user.config.Info.Name.label": "アカウント名",
   "plugins.okww_adapter.user.config.Info.Notes.label": "メモ",
   "plugins.okww_adapter.user.config.Info.RemainedDay.label": "残り日数",
@@ -145,5 +146,11 @@
   "plugins.okww_adapter.user.config.Notify.PushLogMode.options.汇总": "要約",
   "plugins.okww_adapter.plan.config.Info.Mode.options.ALL": "全日共通",
   "plugins.okww_adapter.plan.config.Info.Mode.options.Weekly": "週間",
-  "plugins.okww_adapter.plan.config.Info.Mode.options.Rotate": "日数ローテーション"
+  "plugins.okww_adapter.plan.config.Info.Mode.options.Rotate": "日数ローテーション",
+  "plugins.okww_adapter.scripts.type.Okww": "ok-ww",
+  "plugins.okww_adapter.scripts.create.typeDesc.Okww": "ok-script 専用のタスクランナー",
+  "plugins.okww_adapter.comp.configureOkWw": "ok-ww を設定",
+  "plugins.okww_adapter.scripts.mask.okwwTitle": "ok-ww の設定中です",
+  "plugins.okww_adapter.scripts.mask.okwwDesc": "ok-ww の画面で設定を完了してください。",
+  "plugins.okww_adapter.scripts.mask.okwwUnlockTip": "終わったら「設定を保存」を押してこのセッションを終了してください。"
 }

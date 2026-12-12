@@ -7,7 +7,16 @@ from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 
-from auto_mas_core import Config, DesktopSessionRunFields, ScriptEntry, UserEntry
+from auto_mas_core import (
+    AccountGameBinding,
+    Config,
+    DesktopSessionRunFields,
+    GameBinding,
+    ScriptEntry,
+    TaskMode,
+    Trigger,
+    UserEntry,
+)
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
@@ -34,9 +43,6 @@ from auto_mas_core.host.models_config_shared import (
     AccountRunFields,
     AccountRunStatusFields,
     AccountScriptHookFields,
-    _tag_last_status,
-    _tag_notes,
-    _tag_remained_days,
     none_as,
     parse_legacy_bool,
 )
@@ -53,8 +59,61 @@ from pydantic import (
 from .plan import OkwwPlanConfig, OkwwTaskFields
 
 
+# 专项自行生成账号标签，不依赖宿主私有展示函数。
+def _tag_last_status(status: object) -> str:
+    """「上次」标签文案。存储值的默认是「未知」，但从没跑过的用户显示「未知」很怪，
+    页面上写成「未运行」；其余状态（成功 / 失败 / 运行中）原样。"""
+
+    text = str(status or "").strip()
+    return "未运行" if text in ("", "未知") else text
+
+
+def _tag_notes(config: Any) -> dict:
+    """备注标签。"""
+    notes = config.Info.Notes
+    return {
+        "text": (f"备注：{notes}" if len(notes) <= 20 else f"备注：{notes[:20]}..."),
+        "color": "default",
+    }
+
+
+def _tag_remained_days(config: Any) -> dict:
+    """剩余天数标签。"""
+    remained_day = config.Info.RemainedDay
+    if remained_day == -1:
+        tag_color = "default"
+    elif remained_day == 0:
+        tag_color = "red"
+    elif remained_day <= 3:
+        tag_color = "orange"
+    elif remained_day <= 7:
+        tag_color = "yellow"
+    elif remained_day <= 30:
+        tag_color = "blue"
+    else:
+        tag_color = "green"
+    return {
+        "text": (
+            f"剩余天数：{remained_day}天" if remained_day >= 0 else "剩余天数：无期限"
+        ),
+        "color": tag_color,
+    }
+
+
 class OkwwUserConfig(UserEntry):
     "OK-WW 账号配置（ok-script 线）"
+
+    game: Annotated[
+        AccountGameBinding, ui(visibility=lambda entry: entry._game_visibility())
+    ] = Field(default_factory=AccountGameBinding)
+
+    def _game_visibility(self) -> UiVisibility:
+        script = self.parent.parent if self.parent is not None else None
+        return (
+            UiVisibility.SHOW
+            if script is not None and script.Game.Enabled
+            else UiVisibility.HIDE
+        )
 
     @ui_visibility("action.edit_native")
     def _edit_native_visibility(self) -> UiVisibility:
@@ -292,6 +351,35 @@ class OkwwUserConfig(UserEntry):
 class OkwwConfig(ScriptEntry):
     "OK-WW 配置（ok-script 线）"
 
+    game: Annotated[
+        GameBinding,
+        ui(
+            visibility=lambda entry: (
+                UiVisibility.SHOW if entry.Game.Enabled else UiVisibility.HIDE
+            )
+        ),
+    ] = Field(default_factory=GameBinding)
+
+    class Action(ScriptEntry.Action):
+        update_game: Trigger = Field(default=None, description="检查鸣潮客户端更新")
+
+    action: Action = Field(default_factory=Action)
+
+    @trigger_field("action.update_game", finish_on_cancel=True)
+    async def update_game(self) -> None:
+        from auto_mas_core.host.core import TaskManager
+
+        await TaskManager.start(
+            TaskMode.SCRIPT_CONFIG,
+            {
+                0: {
+                    "uid": str(self.uid),
+                    "children": {0: {"uid": "default"}},
+                    "params": {"operation": "update_game"},
+                }
+            },
+        )
+
     @ui_visibility("action.edit_native")
     def _edit_native_visibility(self) -> UiVisibility:
         return self.native_config_visibility()
@@ -313,7 +401,6 @@ class OkwwConfig(ScriptEntry):
         HostBlock("game_binding"),
         DeclarativeBlock(("Run",)),
         DeclarativeBlock(("action",)),
-        HostBlock("maintenance"),
     )
 
     class GameFields(ConfigGroup):

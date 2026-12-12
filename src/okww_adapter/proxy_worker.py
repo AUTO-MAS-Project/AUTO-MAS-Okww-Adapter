@@ -6,7 +6,6 @@ from contextlib import suppress
 
 from auto_mas_core import AutoProxyWorker
 from auto_mas_core.host.core import Publisher
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_schema import WSTaskNoticeData
 from auto_mas_core.host.services import execute_script_task
 from auto_mas_core.host.task_proxy_helpers import push_dispatch_log
@@ -189,7 +188,7 @@ class OkwwProxyWorker(AutoProxyWorker):
             await push_dispatch_log(self.script_info, reason)
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 data=WSTaskNoticeData(level="info", message=reason),
             )
         except Exception:

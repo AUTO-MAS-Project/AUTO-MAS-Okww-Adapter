@@ -105,6 +105,7 @@
   "plugins.okww_adapter.script.config.Run.ProxyTimesLimit.label": "Daily run limit",
   "plugins.okww_adapter.script.config.Run.RunTimeLimit.label": "Log inactivity timeout (minutes)",
   "plugins.okww_adapter.script.config.Run.RunTimesLimit.label": "Maximum attempts",
+  "plugins.okww_adapter.user.config.Info.Tag.label": "Account tags",
   "plugins.okww_adapter.user.config.Info.Name.label": "Account name",
   "plugins.okww_adapter.user.config.Info.Notes.label": "Notes",
   "plugins.okww_adapter.user.config.Info.RemainedDay.label": "Remaining days",
@@ -145,5 +146,11 @@
   "plugins.okww_adapter.user.config.Notify.PushLogMode.options.汇总": "Summary",
   "plugins.okww_adapter.plan.config.Info.Mode.options.ALL": "All days",
   "plugins.okww_adapter.plan.config.Info.Mode.options.Weekly": "Weekly",
-  "plugins.okww_adapter.plan.config.Info.Mode.options.Rotate": "Multi-day rotation"
+  "plugins.okww_adapter.plan.config.Info.Mode.options.Rotate": "Multi-day rotation",
+  "plugins.okww_adapter.scripts.type.Okww": "ok-ww",
+  "plugins.okww_adapter.scripts.create.typeDesc.Okww": "Dedicated ok-ww task runner",
+  "plugins.okww_adapter.comp.configureOkWw": "Configure ok-ww",
+  "plugins.okww_adapter.scripts.mask.okwwTitle": "ok-ww setup in progress",
+  "plugins.okww_adapter.scripts.mask.okwwDesc": "Finish the setup in the ok-ww window.",
+  "plugins.okww_adapter.scripts.mask.okwwUnlockTip": "Click \"Save and close\" when you are done to end this session."
 }

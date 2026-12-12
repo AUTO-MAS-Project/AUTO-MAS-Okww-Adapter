@@ -115,6 +115,74 @@ async def test_native_okww_panels_served(monkeypatch):
     )
 
 
+@pytest.mark.asyncio
+async def test_startup_argument_preview_uses_installed_task_and_preserves_quoting(
+    monkeypatch, tmp_path
+):
+    launch_config = tmp_path / "data/apps/ok-ww/app.json"
+    launch_config.parent.mkdir(parents=True)
+    scripts = ConfigCollection.build([OkwwConfig])
+    await scripts.activate()
+    script_id = scripts.add(
+        OkwwConfig,
+        payload={
+            "Info": {"RootPath": str(tmp_path)},
+            "Game": {"AccountSwitchMethod": "MAS"},
+        },
+    )
+    await scripts.commit()
+    monkeypatch.setattr(Config, "ScriptConfig", scripts)
+    app = FastAPI()
+    http = HttpRegistry()
+    http.bind_app(app)
+    http.mount(NAME, [], router=OkwwAdapter.api_router, gate=CallGate())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+
+        async def preview(**options):
+            response = await client.post(
+                f"/api/plugin/{NAME}/startup-arguments",
+                json={"scriptId": str(script_id), **options},
+            )
+            response.raise_for_status()
+            return response.json()
+
+        launch_config.write_text('{"current_version":"3.6.7b1"}', encoding="utf-8")
+        old_install = await preview()
+        assert old_install["code"] == 200
+        assert old_install["arguments"] == ["-t", "1", "-e"]
+        assert old_install["native_switch"] is False
+
+        launch_config.write_text('{"current_version":"3.6.7b2"}', encoding="utf-8")
+        assert (await preview())["arguments"] == ["-t", "DailyTask", "-e"]
+
+        for mode in ("OKWW_SINGLE", "OKWW"):
+            script = scripts[script_id]
+            script.Game.AccountSwitchMethod = mode
+            await script.commit()
+            native = await preview()
+            assert native["code"] == 200
+            assert native["arguments"] == ["-t", "MultiAccountConfigTask", "-e"]
+            assert native["native_switch"] is True
+
+        config_path = r"C:\Game Data\settings.json"
+        quoted = await preview(
+            custom=True, arguments=f'-t MultiAccountConfigTask --config "{config_path}"'
+        )
+        assert quoted["code"] == 200
+        assert quoted["arguments"] == [
+            "-t",
+            "MultiAccountConfigTask",
+            "--config",
+            config_path,
+        ]
+        rejected = await preview(custom=True, arguments='-t "Unfinished')
+        assert rejected["code"] == 400
+        assert rejected["arguments"] == []
+
+
 def test_wheel_contains_ui_assets(monkeypatch):
     from setuptools.build_meta import build_wheel
 
