@@ -1,27 +1,49 @@
 {
   "manifestVersion": 1,
   "pages": {
-    "install": {
+    "script": {
       "web": {
-        "entry": "install.js",
+        "entry": "script.js",
         "panelApi": 2,
-        "styles": ["panel.css"]
+        "styles": [
+          "script.css"
+        ]
       }
     },
-    "tasks": {
+    "user": {
       "web": {
-        "entry": "tasks.js",
+        "entry": "user.js",
         "panelApi": 2,
-        "styles": ["panel.css"]
+        "styles": [
+          "user.css"
+        ]
       }
     },
     "plan": {
       "web": {
         "entry": "plan.js",
         "panelApi": 2,
-        "styles": ["panel.css"]
+        "styles": [
+          "plan.css"
+        ]
       }
     }
   },
-  "bindings": []
+  "bindings": [
+    {
+      "surface": "script",
+      "page": "script",
+      "scriptType": "Okww"
+    },
+    {
+      "surface": "user",
+      "page": "user",
+      "scriptType": "Okww"
+    },
+    {
+      "surface": "plan",
+      "page": "plan",
+      "planType": "OkwwPlanConfig"
+    }
+  ]
 }

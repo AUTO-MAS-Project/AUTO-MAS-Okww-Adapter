@@ -6,10 +6,14 @@ from fastapi import APIRouter
 from .api import router as editor
 from .config import OkwwConfig, OkwwUserConfig
 from .expander import OkwwExpander
+from .panel_api import router as panel_router
 from .plan import OkwwPlanConfig
 from .tools.restore_service import RESTORE_POOLS
 
 router = APIRouter()
+router.include_router(
+    panel_router, prefix="/api/plugin/okww_adapter", include_in_schema=False
+)
 router.include_router(
     editor, prefix="/api/plugin/okww_adapter", include_in_schema=False
 )

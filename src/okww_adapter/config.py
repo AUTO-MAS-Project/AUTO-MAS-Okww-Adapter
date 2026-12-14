@@ -18,11 +18,8 @@ from auto_mas_core import (
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
-    DeclarativeBlock,
     ExportContext,
-    HostBlock,
     NodeState,
-    PluginBlock,
     UiVisibility,
     Virtual,
     collection,
@@ -133,15 +130,6 @@ class OkwwUserConfig(UserEntry):
         await import_native_config(self)
 
     ui_auto_save: ClassVar[bool] = True
-    ui_blocks = (
-        HostBlock("game_binding"),
-        DeclarativeBlock(("Info",)),
-        DeclarativeBlock(("action",)),
-        HostBlock("config_restore"),
-        PluginBlock("tasks", fallback_groups=("Task",)),
-        DeclarativeBlock(("Notify",)),
-        HostBlock("webhooks"),
-    )
 
     OKWW_TASK_BOOK: ClassVar = {1: "日常"}
 
@@ -394,13 +382,6 @@ class OkwwConfig(ScriptEntry):
         await import_native_config(self)
 
     ui_auto_save: ClassVar[bool] = True
-    ui_blocks = (
-        PluginBlock("install", fallback_groups=("Info",)),
-        DeclarativeBlock(("Game",)),
-        HostBlock("game_binding"),
-        DeclarativeBlock(("Run",)),
-        DeclarativeBlock(("action",)),
-    )
 
     class GameFields(ConfigGroup):
         AccountSwitchMethod: Annotated[
