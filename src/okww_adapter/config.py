@@ -8,10 +8,8 @@ from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 
 from auto_mas_core import (
-    AccountGameBinding,
     Config,
     DesktopSessionRunFields,
-    GameBinding,
     ScriptEntry,
     TaskMode,
     Trigger,
@@ -56,6 +54,7 @@ from pydantic import (
     model_serializer,
 )
 
+from .client_binding import AccountClientBinding, ClientBinding
 from .plan import OkwwPlanConfig, OkwwTaskFields
 
 
@@ -104,8 +103,8 @@ class OkwwUserConfig(UserEntry):
     "OK-WW 账号配置（ok-script 线）"
 
     game: Annotated[
-        AccountGameBinding, ui(visibility=lambda entry: entry._game_visibility())
-    ] = Field(default_factory=AccountGameBinding)
+        AccountClientBinding, ui(visibility=lambda entry: entry._game_visibility())
+    ] = Field(default_factory=AccountClientBinding)
 
     def _game_visibility(self) -> UiVisibility:
         script = self.parent.parent if self.parent is not None else None
@@ -352,13 +351,13 @@ class OkwwConfig(ScriptEntry):
     "OK-WW 配置（ok-script 线）"
 
     game: Annotated[
-        GameBinding,
+        ClientBinding,
         ui(
             visibility=lambda entry: (
                 UiVisibility.SHOW if entry.Game.Enabled else UiVisibility.HIDE
             )
         ),
-    ] = Field(default_factory=GameBinding)
+    ] = Field(default_factory=ClientBinding)
 
     class Action(ScriptEntry.Action):
         update_game: Trigger = Field(default=None, description="检查鸣潮客户端更新")

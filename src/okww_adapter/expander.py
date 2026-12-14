@@ -150,6 +150,15 @@ class OkwwExpander(UserExpander):
                 self._discard_reason = worker.discard_reason
 
     async def _run_proxy(self, worker):
+        # 批量账号预检发生在订阅之前，普通和批量都在设备解析完成后判定。
+        if self.script_config.Game.Enabled and worker.device is None:
+            for user in getattr(worker, "participants", [worker.user_info]):
+                await self.record_user_state(
+                    user,
+                    status="异常",
+                    reason="账号未选择游戏设备，请配置独立设备或继承托管设备",
+                )
+            return
         self._ran_proxy = True
         try:
             await super().spawn(worker)

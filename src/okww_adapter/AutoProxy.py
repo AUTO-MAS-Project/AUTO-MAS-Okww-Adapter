@@ -1365,7 +1365,7 @@ class AutoProxyTask(OkwwProxyWorker):
 
     async def _confirm_stopped(self, *, stop_game: bool = True) -> None:
         stopped = await self._kill_okww_process()
-        if stop_game and self._game_management_enabled():
+        if stop_game and self.device is not None and self._game_management_enabled():
             try:
                 await self._kill_game_process()
             except Exception as error:
