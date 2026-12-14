@@ -1,8 +1,8 @@
 <!-- auto-mas:i18n
 {
-  "display_name_i18n": {"zh_CN":"ok-ww 专项","en":"ok-ww adapter","ja":"ok-ww アダプター"},
-  "description_i18n": {"zh_CN":"在 AUTO-MAS 中管理 ok-ww 托管与账号。","en":"Manage ok-ww instances and accounts in AUTO-MAS.","ja":"AUTO-MAS で ok-ww の実行設定とアカウントを管理します。"},
-  "tags_i18n": {"zh_CN":["鸣潮","脚本适配"],"en":["Wuthering Waves","Script adapter"],"ja":["鳴潮","スクリプト"]}
+  "display_name_i18n": {"zh_TW":"ok-ww 專項","zh_CN":"ok-ww 专项","en":"ok-ww adapter","ja":"ok-ww アダプター"},
+  "description_i18n": {"zh_TW":"在 AUTO-MAS 中管理 ok-ww 託管與帳號。","zh_CN":"在 AUTO-MAS 中管理 ok-ww 托管与账号。","en":"Manage ok-ww instances and accounts in AUTO-MAS.","ja":"AUTO-MAS で ok-ww の実行設定とアカウントを管理します。"},
+  "tags_i18n": {"zh_TW":["鳴潮","腳本轉接"],"zh_CN":["鸣潮","脚本适配"],"en":["Wuthering Waves","Script adapter"],"ja":["鳴潮","スクリプト"]}
 }
 -->
 
