@@ -119,7 +119,7 @@ export function usePlanKey(panel: PluginPanelContext, saves: PanelSaves) {
     return submit(day)
   }
 
-  return { days, read, overrides, hasOverrides, clearDay, patchFields, patchOverrides }
+  return { draftsFor: saves.draftsFor, days, read, overrides, hasOverrides, clearDay, patchFields, patchOverrides }
 }
 
 export type PlanKeyEditor = ReturnType<typeof usePlanKey>

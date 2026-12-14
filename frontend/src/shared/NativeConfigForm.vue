@@ -51,7 +51,7 @@
             :value="drafts[field.name] ?? String(values[field.name] ?? '')"
             :disabled="disabled || field.disabled"
             @update:value="drafts[field.name] = $event"
-            @blur="saveString(field.name)"
+            @blur="saveText(field)"
           />
           <a-textarea
             v-else
@@ -59,7 +59,7 @@
             :disabled="disabled || field.disabled"
             :auto-size="{ minRows: 2, maxRows: 8 }"
             @update:value="drafts[field.name] = $event"
-            @blur="saveJson(field.name)"
+            @blur="saveText(field)"
           />
         </a-form-item>
       </div>
@@ -73,6 +73,7 @@ import { DeclarativeControl, resolvePluginPopupContainer } from '@auto-mas/contr
 import { nativeLabel, translator, type NativeConfigField } from './nativeConfig'
 const props = withDefaults(
   defineProps<{
+    drafts: Record<string, string>
     hints?: Record<string, string>
     forcedFields?: string[]
     labels: Record<string, string>
@@ -85,7 +86,7 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ change: [name: string, value: unknown] }>()
 const t = translator(props.panel)
-const drafts = reactive<Record<string, string>>({})
+const drafts = props.drafts
 const errors = reactive<Record<string, string>>({})
 const visibleFields = computed(() =>
   props.fields.filter(
@@ -101,21 +102,20 @@ function optionsFor(field: NativeConfigField) {
     label: nativeLabel(t, props.labels, value, true),
   }))
 }
-function saveString(name: string) {
-  if (!(name in drafts)) return
-  const value = drafts[name]!
+function saveText({ name, type, disabled }: NativeConfigField) {
+  const text = drafts[name]
+  if (text === undefined || disabled || props.disabled || props.panel.locked.value || props.panel.busy.value) return
+  let value: unknown = text
+  if (type === 'json') {
+    try {
+      value = JSON.parse(text)
+      errors[name] = ''
+    } catch {
+      errors[name] = t('core.plan.oknte.invalidJson')
+      return
+    }
+  }
   delete drafts[name]
   emit('change', name, value)
-}
-function saveJson(name: string) {
-  if (!(name in drafts)) return
-  try {
-    const value: unknown = JSON.parse(drafts[name]!)
-    errors[name] = ''
-    delete drafts[name]
-    emit('change', name, value)
-  } catch {
-    errors[name] = t('core.plan.oknte.invalidJson')
-  }
 }
 </script>

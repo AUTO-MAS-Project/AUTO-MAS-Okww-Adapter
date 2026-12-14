@@ -135,7 +135,7 @@ function change(name: string, value: unknown) {
         <div class="okww-editor-content">
           <a-form layout="vertical">
             <KeepAlive>
-              <ArgumentsConfig v-if="tab === 'arguments'" :panel="panel" :saves="saves" :reload="reload" />
+              <ArgumentsConfig v-if="tab === 'arguments'" :panel="panel" :saves="saves" />
             </KeepAlive>
             <template v-if="tab !== 'arguments'">
               <a-alert v-if="loadError" type="error" show-icon :message="loadError">
@@ -143,7 +143,7 @@ function change(name: string, value: unknown) {
               </a-alert>
               <a-spin :spinning="loading && !active" :delay="200">
                 <a-typography-paragraph v-if="!overlayEnabled" type="secondary">{{ t('core.edit.okwwEchoOverlayOff') }}</a-typography-paragraph>
-                <NativeConfigForm v-if="active" :key="tab" :panel="panel" :fields="fields" :labels="active.labels"
+                <NativeConfigForm v-if="active" :key="tab" :drafts="saves.draftsFor(tab)" :panel="panel" :fields="fields" :labels="active.labels"
                   :hints="hints" :forced-fields="forcedExit ? ['Exit After Task'] : []"
                   :values="values" :disabled="disabled || Boolean(loadError)" @change="change" />
               </a-spin>

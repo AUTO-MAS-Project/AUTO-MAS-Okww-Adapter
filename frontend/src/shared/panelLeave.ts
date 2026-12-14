@@ -16,7 +16,13 @@ function cloneValue(value: PluginPanelValue): PluginPanelValue {
 }
 
 export function usePanelSaves(panel: PluginPanelContext) {
-  const drafts = reactive<Record<string, PluginPanelValue>>({})
+  // Keep unsubmitted inputs across tab changes until blur hands them to submit().
+  const inputs: Record<string, Record<string, unknown>> = {}
+  function draftsFor<T = string>(scope: string) {
+    return (inputs[scope] ??= reactive({})) as Record<string, T>
+  }
+
+  const drafts = draftsFor<PluginPanelValue>('config')
   const failures = shallowRef(new Map<string, {
     run: () => Promise<unknown>
     message: string
@@ -114,18 +120,38 @@ export function usePanelSaves(panel: PluginPanelContext) {
     }
   }
 
+  function unavailable() {
+    return panel.locked.value || panel.busy.value
+  }
+
+  function stay() {
+    panel.notify('warning', panel.t('panel.unsavedLocked'))
+    return false
+  }
+
   const unregister = panel.registerBeforeLeave?.(async context => {
     await blurPanel()
     await idle(context.signal)
     if (context.signal.aborted) return false
-    if (!failures.value.size) return true
-    const { confirmed } = await context.confirm({
-      message: panel.t('panel.discardConfirm'),
-      danger: true,
-    })
-    if (!confirmed || context.signal.aborted) return false
-    if (!panel.locked.value && !panel.busy.value && !await discard()) return false
-    return !context.signal.aborted
+    const dirty = Object.values(inputs).some(group => Object.keys(group).length)
+    if (!failures.value.size && !dirty) return true
+    if (unavailable()) return stay()
+    try {
+      const { confirmed } = await context.confirm({
+        message: panel.t('panel.discardConfirm'),
+        danger: true,
+      })
+      if (!confirmed || context.signal.aborted) return false
+    } catch (error) {
+      if (error instanceof Error && ['read_only', 'busy'].includes(error.message)) return stay()
+      throw error
+    }
+    if (unavailable()) return stay()
+    if (!await discard() || context.signal.aborted) return false
+    for (const group of Object.values(inputs)) {
+      for (const key of Object.keys(group)) delete group[key]
+    }
+    return true
   })
   if (unregister) onScopeDispose(unregister)
 
@@ -162,12 +188,17 @@ export function usePanelSaves(panel: PluginPanelContext) {
   }
 
   function stage(group: string, field: string, value: PluginPanelValue) {
-    drafts[group + '.' + field] = value
+    const key = group + '.' + field
+    if (!tails.has(key) && !failures.value.has(key) && panel.values.value[group]?.[field] === value) {
+      delete drafts[key]
+    } else {
+      drafts[key] = value
+    }
   }
 
   async function save(group: string, field: string, ...input: [PluginPanelValue] | []) {
     const key = group + '.' + field
-    if (input.length) stage(group, field, input[0])
+    if (input.length) drafts[key] = input[0]
     if (!(key in drafts)) return true
     const value = drafts[key]
     return submitConfig(key, () => [{ group, field, value }], () => {
@@ -175,7 +206,7 @@ export function usePanelSaves(panel: PluginPanelContext) {
     })
   }
 
-  return { value, stage, save, track, submit, submitConfig, idle, failures, discard }
+  return { draftsFor, value, stage, save, track, submit, submitConfig, idle, failures, discard }
 }
 
 export type PanelSaves = ReturnType<typeof usePanelSaves>

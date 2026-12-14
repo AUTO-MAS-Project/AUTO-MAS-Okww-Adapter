@@ -67,6 +67,7 @@
             <OverrideField
               v-if="targetGroup"
               :panel="panel"
+              :drafts="textDrafts"
               :title="t(targetGroup.label)"
               :overridden="targetOverridden"
               :disabled="disabled"
@@ -83,6 +84,7 @@
               :key="field.name"
               :panel="panel"
               :field="field"
+              :drafts="textDrafts"
               :grouped="isTargetField(field.name)"
               :labels="activePanel?.labels ?? {}"
               :default-value="activePanel?.values[field.name]"
@@ -125,6 +127,7 @@ const error = ref('')
 const disabled = computed(() => loading.value || Boolean(error.value) || props.panel.locked.value || props.panel.busy.value)
 const hasOverrides = computed(() => props.editor.hasOverrides(props.day))
 const activePanel = computed(() => panels.value.find(panel => panel.filename === selected.value))
+const textDrafts = computed(() => props.editor.draftsFor(props.day + ':' + selected.value))
 const overrides = computed(() => props.editor.overrides(props.day, selected.value))
 const targetGroup = computed(() => {
   if (activePanel.value?.kind === 'echo') {
@@ -171,12 +174,19 @@ function panelLabel(kind: keyof typeof panelLabels) {
 async function resetDay() {
   if (disabled.value || !hasOverrides.value) return
   const { confirmed } = await props.panel.confirm({ message: t('plan.confirmClearDay'), danger: true })
-  if (confirmed && !disabled.value) await props.editor.clearDay(props.day)
+  if (confirmed && !disabled.value && await props.editor.clearDay(props.day)) {
+    for (const item of panels.value) {
+      const group = props.editor.draftsFor(props.day + ':' + item.filename)
+      for (const key of Object.keys(group)) delete group[key]
+    }
+  }
 }
 function change(name: string, value: unknown) {
   const next = { ...overrides.value }
-  if (value === undefined) delete next[name]
-  else next[name] = value
+  if (value === undefined) {
+    delete next[name]
+    delete textDrafts.value[name]
+  } else next[name] = value
   if (isTargetField(name)) fillTarget(next)
   savePanel(next)
 }

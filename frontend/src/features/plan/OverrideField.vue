@@ -54,17 +54,19 @@
       />
       <a-input
         v-else-if="field.type === 'string'"
-        v-model:value="stringDraft"
+        :value="drafts[field.name] ?? String(value ?? '')"
+        @update:value="drafts[field.name] = $event"
         :disabled="disabled"
-        @blur="saveString"
+        @blur="saveText(field)"
         @press-enter="($event.target as HTMLElement).blur()"
       />
       <template v-else>
         <a-textarea
-          v-model:value="jsonDraft"
+          :value="drafts[field.name] ?? JSON.stringify(value, null, 2)"
+          @update:value="drafts[field.name] = $event"
           :disabled="disabled"
           :auto-size="{ minRows: 2, maxRows: 8 }"
-          @blur="saveJson"
+          @blur="saveText(field)"
         />
         <span v-if="jsonError" role="alert">{{ t('core.plan.oknte.invalidJson') }}</span>
       </template>
@@ -78,6 +80,7 @@ import type { PluginPanelContext } from '@auto-mas/host'
 import { nativeLabel, translator, type NativeConfigField } from '../../shared/nativeConfig'
 const props = defineProps<{
   panel: PluginPanelContext
+  drafts: Record<string, string>
   title?: string
   field?: NativeConfigField
   grouped?: boolean
@@ -89,35 +92,28 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ set: [value: unknown]; inherit: []; toggle: [] }>()
 const t = translator(props.panel)
-const stringDraft = ref('')
-const jsonDraft = ref('')
 const jsonError = ref(false)
-watch(
-  () => props.value,
-  value => {
-    stringDraft.value = String(value ?? '')
-    jsonDraft.value = JSON.stringify(value, null, 2) ?? ''
-    jsonError.value = false
-  },
-  { immediate: true }
-)
+watch(() => props.value, () => { jsonError.value = false })
 function label(name: string) {
   return nativeLabel(t, props.labels ?? {}, name)
 }
 function optionLabel(value: string) {
   return nativeLabel(t, props.labels ?? {}, value, true)
 }
-function saveString() {
-  if (stringDraft.value !== String(props.value ?? '')) emit('set', stringDraft.value)
-}
-function saveJson() {
-  try {
-    const value: unknown = JSON.parse(jsonDraft.value)
-    jsonError.value = false
-    if (JSON.stringify(value) !== JSON.stringify(props.value)) emit('set', value)
-  } catch {
-    jsonError.value = true
+function saveText({ name, type }: NativeConfigField) {
+  const text = props.drafts[name]
+  if (text === undefined || props.disabled || props.panel.locked.value || props.panel.busy.value) return
+  let value: unknown = text
+  if (type === 'json') {
+    try {
+      value = JSON.parse(text)
+      jsonError.value = false
+    } catch {
+      jsonError.value = true
+      return
+    }
   }
+  delete props.drafts[name]
+  if (JSON.stringify(value) !== JSON.stringify(props.value)) emit('set', value)
 }
 </script>
-
