@@ -45,8 +45,9 @@ class BatchProxyTask(AutoProxyTask):
         *,
         participants,
         panel_snapshots: dict[str, dict[str, dict]] | None = None,
+        device=None,
     ):
-        super().__init__(expander, user, config)
+        super().__init__(expander, user, config, device=device)
         # 准入检查始终保留真实账号节点；运行节点在 prepare 中另建。
         self.participants = participants
         self.panel_snapshots = panel_snapshots or {}
@@ -83,9 +84,11 @@ class BatchProxyTask(AutoProxyTask):
 
     def grouping_key(self, panels: dict) -> tuple:
         binding = self.user_config.game
-        if binding.game_id == "-":
+        inherited = binding.game_id == "@parent"
+        if inherited:
             binding = self.script_config.game
         return (
+            inherited,
             binding.game_id,
             binding.device_id,
             self.launcher_path,

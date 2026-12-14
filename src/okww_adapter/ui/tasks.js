@@ -530,30 +530,6 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                                 { default: () => word('retry') }
                               )
                             : null,
-                          currentData.base && currentData.base !== 'native'
-                            ? h(
-                                antd.Button,
-                                {
-                                  size: 'large',
-                                  disabled: disabled.value,
-                                  onClick: () =>
-                                    void perform(async () => {
-                                      const ok = await panel.confirm({
-                                        message: word('confirmImport'),
-                                      })
-                                      if (!ok.confirmed) return
-                                      const { scriptId, userId } = panel.target
-                                      await request('POST', '/import-config', {
-                                        scriptId,
-                                        userId,
-                                      })
-                                      previousDraft.value = null
-                                      await showTasks()
-                                    }),
-                                },
-                                { default: () => word('import') }
-                              )
-                            : null,
                         ]),
                       ]
                     : null,

@@ -1,6 +1,6 @@
 """Okww 专项插件。"""
 
-from auto_mas_core import PLUGIN_API_VERSION, Config
+from auto_mas_core import Config
 
 for collection, member in (
     (Config.ScriptConfig, "OkwwConfig"),
@@ -12,4 +12,4 @@ for collection, member in (
 
 from .adapter import OkwwAdapter as PLUGIN  # noqa: E402
 
-__all__ = ["PLUGIN", "PLUGIN_API_VERSION"]
+__all__ = ["PLUGIN"]
