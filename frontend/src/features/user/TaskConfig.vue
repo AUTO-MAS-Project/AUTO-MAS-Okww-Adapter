@@ -1,21 +1,23 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { HistoryOutlined } from '@ant-design/icons-vue'
 import type { PluginPanelContext } from '@auto-mas/host'
 import { SectionCard } from '@auto-mas/ui'
 import NativeConfigForm from '../../shared/NativeConfigForm.vue'
-import { localeQuery, panelLabels, request, translator, userPath, type NativeConfig, type PanelKind, type Values } from '../../shared/nativeConfig'
+import { localeQuery, panelLabels, request, translator, userPath, type NativeConfig, type PanelKind } from '../../shared/nativeConfig'
 import { blurPanel, type PanelSaves } from '../../shared/panelLeave'
+import { useTaskConfigStore } from './useTaskConfigStore'
 import ArgumentsConfig from './ArgumentsConfig.vue'
 
 const props = defineProps<{ panel: PluginPanelContext; saves: PanelSaves; reload: number }>()
 const panel = props.panel
 const t = translator(panel)
 const tab = ref<PanelKind | 'arguments'>('daily')
-const panels = reactive<Partial<Record<PanelKind, NativeConfig>>>({})
-const drafts = reactive<Partial<Record<PanelKind, Values>>>({})
-const loadError = ref('')
-const loading = ref(false)
+const { panels, drafts, loading, loadError, load, change: saveTask, clearNonFailedDrafts } = useTaskConfigStore(
+  tab, props.saves,
+  kind => request<NativeConfig>(panel, 'GET', userPath(panel) + `/task-config?kind=${kind}&locale=${localeQuery(panel)}`),
+  (kind, name, value) => request(panel, 'PUT', userPath(panel) + '/task-config', { kind, values: { [name]: value } }),
+)
 const disabled = computed(() => panel.locked.value || panel.busy.value)
 
 const panelFiles: Record<PanelKind, string> = {
@@ -70,34 +72,9 @@ const hints = computed((): Record<string, string> => {
   }
   return {}
 })
-let generation = 0
 
-async function load() {
-  const kind = tab.value
-  const current = ++generation
-  loadError.value = ''
-  loading.value = kind !== 'arguments'
-  if (kind === 'arguments') return
-  try {
-    const data = await request<NativeConfig>(panel, 'GET',
-      userPath(panel) + `/task-config?kind=${kind}&locale=${localeQuery(panel)}`)
-    if (current === generation) panels[kind] = data
-  } catch (error) {
-    if (current === generation) loadError.value = String(error)
-  } finally {
-    if (current === generation) loading.value = false
-  }
-}
-
-watch(() => props.reload, () => {
-  for (const kind of Object.keys(drafts) as PanelKind[]) {
-    const draft = drafts[kind]!
-    for (const name of Object.keys(draft)) {
-      if (!props.saves.failures.value.has(`task:${kind}:${name}`)) delete draft[name]
-    }
-  }
-})
-watch(() => [tab.value, panel.configRevision.value, panel.locale.value, props.reload], load, { immediate: true })
+watch(() => props.reload, clearNonFailedDrafts)
+watch(() => [tab.value, panel.configRevision.value, panel.locale.value, props.reload], () => load(tab.value), { immediate: true })
 
 async function switchTab(next: PanelKind | 'arguments') {
   if (next === tab.value) return
@@ -108,19 +85,8 @@ async function switchTab(next: PanelKind | 'arguments') {
 function change(name: string, value: unknown) {
   const kind = tab.value
   if (kind === 'arguments' || disabled.value || !fields.value.some(field => field.name === name && !field.disabled)) return
-  drafts[kind] ??= {}
-  const draft = drafts[kind]!
-  draft[name] = value
-  const reload = () => {
-    delete draft[name]
-    if (tab.value === kind) void load()
-  }
-  void props.saves.submit(`task:${kind}:${name}`, async () => {
-    const forced = kind === 'daily' && name === 'Exit After Task' && panel.values.value.Task?.IfCustomArguments !== true
-    if (!forced) {
-      await request(panel, 'PUT', userPath(panel) + '/task-config', { kind, values: { [name]: value } })
-    }
-  }, reload, reload)
+  void saveTask(kind, name, value, () =>
+    kind === 'daily' && name === 'Exit After Task' && panel.values.value.Task?.IfCustomArguments !== true)
 }
 </script>
 
@@ -173,7 +139,7 @@ function change(name: string, value: unknown) {
             </KeepAlive>
             <template v-if="tab !== 'arguments'">
               <a-alert v-if="loadError" type="error" show-icon :message="loadError">
-                <template #action><a-button @click="load">{{ t('core.apiErrors.retry') }}</a-button></template>
+                <template #action><a-button @click="load(tab)">{{ t('core.apiErrors.retry') }}</a-button></template>
               </a-alert>
               <a-spin :spinning="loading && !active" :delay="200">
                 <a-typography-paragraph v-if="!overlayEnabled" type="secondary">{{ t('core.edit.okwwEchoOverlayOff') }}</a-typography-paragraph>

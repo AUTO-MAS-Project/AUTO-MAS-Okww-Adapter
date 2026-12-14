@@ -42,11 +42,6 @@ router = APIRouter()
 logger = get_logger("托管管理 API")
 
 
-class OkwwImportIn(BaseModel):
-    scriptId: str
-    userId: str
-
-
 class OkwwDiscoverOut(OutBase):
     data: list[dict[str, str]] = Field(default_factory=list)
 
@@ -62,22 +57,6 @@ async def discover(scriptId: str) -> OkwwDiscoverOut:
         return OkwwDiscoverOut(data=paths)
     except (KeyError, ValueError, OSError) as error:
         return OkwwDiscoverOut(code=400, status="error", message=str(error))
-
-
-@router.post("/import-config", response_model=OutBase)
-async def import_native(data: OkwwImportIn) -> OutBase:
-    from auto_mas_core import Config
-
-    from .api_service import get_script
-
-    try:
-        script = get_script(data.scriptId)
-        if data.userId not in script.users:
-            raise ValueError("账号不属于该托管")
-        await Config.import_script_config_file(data.scriptId, data.userId)
-        return OutBase()
-    except (ValueError, KeyError, TypeError, OSError, RuntimeError) as error:
-        return OutBase(code=400, status="error", message=str(error))
 
 
 class OkwwArgumentsIn(BaseModel):

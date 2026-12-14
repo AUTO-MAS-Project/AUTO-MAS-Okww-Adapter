@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from app.models.task import TaskItem, TaskScriptItem, TaskUserItem
 from app.task.history_core import TaskHistorySession
+from auto_mas_core import TRIGGER_TICKET, DeviceHandle
 
 from okww_adapter.config import OkwwConfig, OkwwUserConfig
 from okww_adapter.expander import OkwwExpander
@@ -116,6 +117,9 @@ async def test_desktop_login_maintenance_skips_proxy_without_retry(
     expander.snapshot = NativeSnapshot(tmp_path)
     expander.history = TaskHistorySession(script.task_info)
     proxy = proxy_module.AutoProxyTask(expander, user, account)
+    proxy.device = DeviceHandle(
+        control=SimpleNamespace(), ticket=TRIGGER_TICKET, device_uid=uuid.uuid4()
+    )
     proxy.game_manager = game
     proxy.game_process_path = tmp_path / "Client-Win64-Shipping.exe"
 

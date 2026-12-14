@@ -1,4 +1,7 @@
 {
+  "plugins.okww_adapter.panel.openConfigWindow": "Open {script} Configuration",
+  "plugins.okww_adapter.panel.configuring": "Configuring...",
+  "plugins.okww_adapter.panel.checkUpdates": "Check for game updates",
   "plugins.okww_adapter.panel.root": "ok-ww path",
   "plugins.okww_adapter.panel.discover": "Import",
   "plugins.okww_adapter.panel.folder": "Pick a directory",

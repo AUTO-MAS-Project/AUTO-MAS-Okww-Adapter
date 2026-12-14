@@ -108,16 +108,6 @@ async def list_plans(_ctx: UserPanel):
     ]
 
 
-@router.post("/editor/user/{script_id}/{user_id}/import-config")
-async def import_config(ctx: WritableUser):
-    script, user = ctx
-    try:
-        await Config.import_script_config_file(str(script.uid), str(user.uid))
-    except (ValueError, KeyError, TypeError, OSError, RuntimeError) as exc:
-        raise HTTPException(422, str(exc)) from exc
-    return {"ok": True}
-
-
 @router.get("/editor/user/{script_id}/{user_id}/task-config")
 async def get_task_config(ctx: UserPanel, kind: PanelKind, locale: Locale = "zh_CN"):
     script, user = ctx

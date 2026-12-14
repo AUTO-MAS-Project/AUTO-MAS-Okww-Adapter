@@ -6,6 +6,8 @@ import { resolvePluginPopupContainer } from '@auto-mas/controls'
 import type { PluginPanelContext } from '@auto-mas/host'
 import { SectionCard } from '@auto-mas/ui'
 import { request, translator, userPath } from '../../shared/nativeConfig'
+import NativeSessionButton from '../../shared/NativeSessionButton.vue'
+import { actionHint, canRunAction } from '../../shared/panelAction'
 import type { PanelSaves } from '../../shared/panelLeave'
 
 const props = defineProps<{ panel: PluginPanelContext; saves: PanelSaves }>()
@@ -16,6 +18,8 @@ const plans = ref<{ value: string; label: string }[]>([])
 const planError = ref('')
 const loading = ref(false)
 const importing = ref(false)
+const importHint = computed(() => actionHint(panel, 'import_native'))
+const canEditNative = computed(() => Boolean(actionHint(panel, 'edit_native')))
 const current = computed(() => String(props.saves.value('Info', 'PlanMode') ?? ''))
 const base = computed(() => props.saves.value('Info', 'Base'))
 const disabled = computed(() => panel.locked.value || panel.busy.value || importing.value)
@@ -52,11 +56,11 @@ async function importNative() {
     message: t('importConfirm'),
     danger: true,
   })
-  if (!confirmed || disabled.value) return
+  if (!confirmed || disabled.value || !canRunAction(panel, 'import_native')) return
   importing.value = true
   try {
-    await props.saves.track(request(panel, 'POST', userPath(panel) + '/import-config'))
-    emit('imported')
+    const result = await props.saves.track(panel.runAction('action', 'import_native'))
+    if (result === 'success') emit('imported')
   } catch (error) {
     panel.notify('error', error instanceof Error ? error.message : String(error))
   } finally {
@@ -80,8 +84,10 @@ async function importNative() {
         :base-binding="{ group: 'Info', field: 'Base' }" :quick-config-binding="{ group: 'Info', field: 'IfQuickConfig' }"
         :options="sources" :alert-message="t('core.edit.configSourceHintBase')" />
 
-      <a-form-item v-if="base === 'shared' || base === 'independent'" class="okww-import-row">
-        <a-button :loading="importing" :disabled="disabled" @click="importNative">
+      <a-form-item v-if="(base === 'native' && canEditNative) || ((base === 'shared' || base === 'independent') && Boolean(importHint))" class="okww-import-row">
+        <NativeSessionButton v-if="base === 'native'" :panel="panel" :extra-disabled="importing" />
+        <a-button v-else :loading="importing || importHint?.state === 'busy'"
+          :disabled="disabled || !canRunAction(panel, 'import_native')" @click="importNative">
           <template #icon><ImportOutlined /></template>
           {{ t('importNative') }}
         </a-button>

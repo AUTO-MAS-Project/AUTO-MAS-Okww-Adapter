@@ -1,4 +1,7 @@
 {
+  "plugins.okww_adapter.panel.openConfigWindow": "打开 {script} 配置界面",
+  "plugins.okww_adapter.panel.configuring": "正在配置中...",
+  "plugins.okww_adapter.panel.checkUpdates": "检查游戏更新",
   "plugins.okww_adapter.panel.root": "ok-ww 路径",
   "plugins.okww_adapter.panel.discover": "一键导入",
   "plugins.okww_adapter.panel.folder": "选择目录",

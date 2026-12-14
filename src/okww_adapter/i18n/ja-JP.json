@@ -1,4 +1,7 @@
 {
+  "plugins.okww_adapter.panel.openConfigWindow": "{script} の設定画面を開く",
+  "plugins.okww_adapter.panel.configuring": "設定中...",
+  "plugins.okww_adapter.panel.checkUpdates": "ゲームの更新を確認",
   "plugins.okww_adapter.panel.root": "ok-ww のパス",
   "plugins.okww_adapter.panel.discover": "一括インポート",
   "plugins.okww_adapter.panel.folder": "フォルダーを選択",

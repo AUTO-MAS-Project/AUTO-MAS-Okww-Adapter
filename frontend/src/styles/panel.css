@@ -1,4 +1,8 @@
 @scope (.mas-plugin-root[data-plugin-id="okww_adapter"]) {
+  .okww-full-width {
+    width: 100%;
+  }
+
   .okww-page {
     display: flex;
     flex-direction: column;

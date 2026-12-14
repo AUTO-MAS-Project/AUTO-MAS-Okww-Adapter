@@ -148,13 +148,38 @@ async def test_native_okww_panels_served(editor):
         assert "__AUTO_MAS_HOST__" in js.text
         assert "defineProps(" not in js.text
         assert "defineEmits(" not in js.text
-    assert config_editor_context(user).nativeSession == "config"
     for name in LEGACY_ASSETS:
         assert (await client.get(f"{root}/{name}")).status_code == 404
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("base", ["native", "shared", "independent"])
+async def test_panel_actions(editor, base, tmp_path):
+    (tmp_path / "ok-ww.exe").touch()
+    app = tmp_path / "data/apps/ok-ww/app.json"
+    app.parent.mkdir(parents=True)
+    app.write_text("{}", encoding="utf-8")
+    scripts = Config.ScriptConfig
+    uid = scripts.add(OkwwConfig, payload={"Info": {"RootPath": str(tmp_path)}})
+    await scripts.commit()
+    script = scripts[uid]
+    user_id = script.users.add(OkwwUserConfig, payload={"Info": {"Base": base}})
+    await script.users.commit()
+    user = script.users[user_id]
+    assert isinstance(script, OkwwConfig)
+    assert isinstance(user, OkwwUserConfig)
+
+    def actions(entry):
+        return {hint["field"]: hint for hint in entry._get_ui_hints()["action"]}
+
+    script_actions = actions(script)
+    assert {"edit_native", "import_native", "update_game"} <= script_actions.keys()
+    user_actions = actions(user)
+    assert user_actions["edit_native"]["editable"] is True
+    assert ("import_native" in user_actions) == (base != "native")
+
+
 MUTATION_ROUTES = (
-    ("POST", "user", "/import-config", None),
     ("PUT", "user", "/task-config", {"kind": "daily", "values": {}}),
 )
 
@@ -264,21 +289,13 @@ async def test_current_slot_at_beijing_reset(editor, monkeypatch, mode):
 
 @pytest.mark.asyncio
 async def test_specialized_editor_reads_and_writes(editor, monkeypatch):
-    client, _, _, user, _ = editor
+    client, *_ = editor
     monkeypatch.setattr(panel_api, "discover_installations", lambda: [{"path": "test"}])
     root, headers = editor_request(editor, "script")
     response = await client.get(root + "/discover", headers=headers)
     assert response.json() == {"data": [{"path": "test"}]}
 
-    imported = []
-    async def record_import(script_id, user_id):
-        imported.append((script_id, user_id))
-
-    monkeypatch.setattr(Config, "import_script_config_file", record_import)
     root, headers = editor_request(editor, "user")
-    response = await client.post(root + "/import-config", headers=headers)
-    assert response.status_code == 200
-    assert imported == [(str(editor[2].uid), str(user.uid))]
     response = await client.get(root + "/task-config?kind=monthly", headers=headers)
     assert response.status_code == 200
     assert any(field["name"] == "Monthly Card Time" for field in response.json()["fields"])

@@ -25,12 +25,12 @@ independent=当前账号独立目录、native=不建 MAS 平行全量配置）�
 app/core/config.py，迁入本模块由 OK-WW 专项自己维护。
 """
 
+import asyncio
 import shutil
 import uuid
 from pathlib import Path
-from typing import cast
 
-from auto_mas_core.host.config import ConfigEntry
+from auto_mas_core.host.config_errors import ReportableError
 from auto_mas_core.host.utils import (
     BASE_INDEPENDENT,
     BASE_NATIVE,
@@ -39,7 +39,7 @@ from auto_mas_core.host.utils import (
 )
 from auto_mas_core.host.utils import io as _utils_io
 
-from okww_adapter.config import OkwwConfig
+from okww_adapter.config import OkwwConfig, OkwwUserConfig
 
 from .backup_archive import (
     mas_rollback_point,
@@ -122,77 +122,94 @@ async def ensure_user_config_dir(
     return target_config_dir
 
 
-async def import_config(
-    script: ConfigEntry,
+async def import_native_config(owner: OkwwConfig | OkwwUserConfig) -> None:
+    """使用触发配置的身份与来源导入工作配置，并持锁等待文件操作结束。"""
+    async with owner.lock_native_import() as script:
+        base = (
+            _okww_config_base(owner.Info.Base)
+            if isinstance(owner, OkwwUserConfig)
+            else BASE_SHARED
+        )
+        if base == BASE_NATIVE:
+            raise ReportableError("原生来源直接使用 OK-WW 原有配置，不支持导入")
+        target = owner.native_import_directory(shared=base == BASE_SHARED)
+        try:
+            await asyncio.to_thread(
+                _import_config,
+                script,
+                target,
+                base=base,
+                account=owner if isinstance(owner, OkwwUserConfig) else None,
+            )
+        except OSError as error:
+            logger.opt(exception=True).warning("OK-WW 原生配置导入失败")
+            raise ReportableError(
+                "OK-WW 原生配置导入失败，请检查配置目录权限"
+            ) from error
+
+
+def _import_config(
+    script: OkwwConfig,
     target_directory: Path,
     *,
-    user_id: str | None = None,
+    base: str,
+    account: OkwwUserConfig | None,
 ) -> None:
-    """从 OK-WW 脚本目录导入当前配置，覆盖 MAS 账号配置目录。
-
-    导入是显式覆盖：覆盖前先把现有 MAS 配置存底（进该账号的备份池，「配置
-    恢复」里可手工找回），替换失败时按存底自动回滚并显式报错——导入失败
-    不能只给用户留下一个空目录。
-
-    Args:
-        script: 已解析的 OK-WW 脚本配置。
-        target_directory: 公共入口的默认目标；本专项按账号来源解析实际 owner。
-        user_id: 目标账号 ID；共享来源仍写入 Default 目录，但备份归该账号。
-
-    Raises:
-        TypeError: 脚本不是 OK-WW 类型。
-        ValueError: 账号 ID 无效、不存在、使用原生来源或未设置脚本路径。
-        FileNotFoundError: 脚本目录下没有可用的 OK-WW 配置。
-        RuntimeError: 导入失败（已尝试回滚到导入前的配置）。
-    """
-
-    script_config = cast(OkwwConfig, script)
+    """覆盖前按账号归档；替换失败时按归档回滚。"""
     script_id = str(script.uid)
-    if not isinstance(script_config, OkwwConfig):
-        raise TypeError(f"托管配置类型错误: {script_id} 不是 OK-WW 类型")
-
-    if not user_id:
-        raise ValueError("OK-WW 导入配置必须指定账号")
-    try:
-        user_uuid = uuid.UUID(user_id)
-    except ValueError as exc:
-        raise ValueError(f"无效的 OK-WW 账号 ID: {user_id}") from exc
-    if user_uuid not in script_config.users:
-        raise ValueError(f"OK-WW 账号不存在: {user_id}")
-
-    user_id = str(user_uuid)
-    user_config = script_config.users[user_uuid]
-    base = _okww_config_base(user_config.Info.Base)
-    if base == BASE_NATIVE:
-        raise ValueError("原生来源直接使用 OK-WW 原有配置，不支持导入")
-
-    root_path = str(script_config.Info.RootPath or "").strip()
-    if not root_path:
-        raise ValueError("请先设置 OK-WW 脚本路径")
+    if script.Info.RootPath is None:
+        raise ReportableError("请先设置 OK-WW 脚本路径")
     from .installation import original_access
 
-    with original_access(Path(root_path)):
-        source_config_dir = Path(root_path).expanduser() / _OKWW_REL_CONFIG_DIR
+    root = script.Info.RootPath.resolve()
+    with original_access(root):
+        source_config_dir = root / _OKWW_REL_CONFIG_DIR
+        if (
+            source_config_dir.resolve() != source_config_dir
+            or source_config_dir.is_relative_to(target_directory)
+            or target_directory.is_relative_to(source_config_dir)
+            or (target_directory.exists() and not target_directory.is_dir())
+            or any(
+                path.is_symlink() or path.is_junction()
+                for directory in (source_config_dir, target_directory)
+                for path in directory.rglob("*")
+            )
+        ):
+            raise ReportableError("OK-WW 原生配置目录与导入目标冲突，或包含目录链接")
         if not source_config_dir.is_dir() or not any(
             item.is_file() for item in source_config_dir.rglob("*")
         ):
-            raise FileNotFoundError(
+            raise ReportableError(
                 "未找到 OK-WW 默认设置，请先运行一次 OK-WW 并保存设置"
             )
 
-        owner = "Default" if base == BASE_SHARED else user_id
-        target_config_dir = _okww_mas_config_dir(script_id, user_id, base)
+        target_config_dir = target_directory
+        owner = target_config_dir.parent.name
         target_config_dir.parent.mkdir(parents=True, exist_ok=True)
 
-        # 共享来源写入 Default 目录，但备份仍按实际账号归桶，保证恢复页可见。
-        overlay = read_overlay_values(user_config)
-        rollback_ts = mas_rollback_point(
-            script_id=script_id,
-            user_id=user_id,
-            mas_dir=target_config_dir,
-            overlay=overlay,
-            base=base,
+        # 托管导入会覆盖共享配置，给每个受影响账号留下独立可见的恢复记录。
+        accounts = (
+            [account]
+            if account is not None
+            else [
+                user
+                for user in script.users.values()
+                if _okww_config_base(user.Info.Base) == BASE_SHARED
+            ]
         )
+        rollback = None
+        for user in accounts or [None]:
+            user_id = str(user.uid) if user is not None else owner
+            overlay = read_overlay_values(user) if user is not None else None
+            timestamp = mas_rollback_point(
+                script_id=script_id,
+                user_id=user_id,
+                mas_dir=target_config_dir,
+                overlay=overlay,
+                base=base,
+            )
+            if timestamp is not None and rollback is None:
+                rollback = (user_id, overlay, timestamp)
 
         temporary_path = target_config_dir.with_name(
             f".{target_config_dir.name}.{uuid.uuid4().hex}.tmp"
@@ -206,11 +223,10 @@ async def import_config(
             temporary_path.rename(target_config_dir)
         except Exception as exc:
             if not target_touched:
-                raise RuntimeError(f"导入配置失败，原配置未修改：{exc}") from exc
-            if rollback_ts is None:
-                raise RuntimeError(
-                    f"导入配置失败，且导入前没有可回滚的配置：{exc}"
-                ) from exc
+                raise ReportableError("导入配置失败，原配置未修改") from exc
+            if rollback is None:
+                raise ReportableError("导入配置失败，导入前没有可回滚的配置") from exc
+            user_id, overlay, rollback_ts = rollback
             try:
                 restore_mas_backup(
                     script_id=script_id,
@@ -224,15 +240,13 @@ async def import_config(
                 logger.opt(exception=True).error(
                     f"{script_id} - {owner} 导入失败后回滚失败: {rollback_exc}"
                 )
-                raise RuntimeError(
-                    f"导入配置失败，回滚也失败：{rollback_exc}（导入错误：{exc}）"
+                raise ReportableError(
+                    "导入配置失败，自动恢复失败，请从配置恢复页面重试"
                 ) from exc
             logger.opt(exception=True).error(
                 f"{script_id} - {owner} 导入配置失败，已回滚到备份 {rollback_ts}"
             )
-            raise RuntimeError(
-                f"导入配置失败，已恢复到导入前的配置（备份 {rollback_ts}）：{exc}"
-            ) from exc
+            raise ReportableError("导入配置失败，已恢复到导入前的配置") from exc
         finally:
             _utils_io.force_rmtree(temporary_path)
 

@@ -1,19 +1,26 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ImportOutlined } from '@ant-design/icons-vue'
-import { GameBindingBlock, MaintenanceBlock } from '@auto-mas/blocks'
+import { GameBindingBlock } from '@auto-mas/blocks'
 import { resolvePluginPopupContainer } from '@auto-mas/controls'
 import { usePanel, type PluginPanelContext } from '@auto-mas/host'
 import { AppModal, FieldLabelWithHint, PathPickerField, ScriptHardTimeoutField, ScriptRunLimitField, SectionCard, SwitchTile } from '@auto-mas/ui'
 import GameControlFields from '../features/script/GameControlFields.vue'
 import { request, translator } from '../shared/nativeConfig'
+import NativeSessionButton from '../shared/NativeSessionButton.vue'
+import { actionHint, canRunAction } from '../shared/panelAction'
 import { usePanelSaves } from '../shared/panelLeave'
 
 const props = defineProps<{ panel: PluginPanelContext }>()
 const panel = usePanel(props.panel)
 const t = translator(panel)
-const { stage, save, value, failures, discard } = usePanelSaves(panel)
+const { stage, save, value, failures, discard, track } = usePanelSaves(panel)
 const disabled = computed(() => panel.locked.value || panel.busy.value)
+const importHint = computed(() => actionHint(panel, 'import_native'))
+const updateHint = computed(() => actionHint(panel, 'update_game'))
+const canEditNative = computed(() => Boolean(actionHint(panel, 'edit_native')))
+const importing = ref(false)
+const updating = ref(false)
 const enabled = computed(() => value('Game', 'Enabled') === true)
 const path = computed(() => String(value('Info', 'RootPath') ?? ''))
 const switchMethod = computed(() => {
@@ -51,6 +58,36 @@ function commitWaitTime() {
     return
   }
   void save('Game', 'WaitTime', Math.trunc(raw))
+}
+
+async function importNative() {
+  if (importing.value) return
+  const { confirmed } = await panel.confirm({
+    title: t('importNative'),
+    message: t('importConfirm'),
+    danger: true,
+  })
+  if (!confirmed || importing.value || disabled.value || !canRunAction(panel, 'import_native')) return
+  importing.value = true
+  try {
+    await track(panel.runAction('action', 'import_native'))
+  } catch (error) {
+    panel.notify('error', error instanceof Error ? error.message : String(error))
+  } finally {
+    importing.value = false
+  }
+}
+
+async function runUpdateGame() {
+  if (disabled.value || updating.value || !canRunAction(panel, 'update_game')) return
+  updating.value = true
+  try {
+    await track(panel.runAction('action', 'update_game'))
+  } catch (error) {
+    panel.notify('error', error instanceof Error ? error.message : String(error))
+  } finally {
+    updating.value = false
+  }
 }
 
 async function discover() {
@@ -100,6 +137,16 @@ async function choose() {
     </a-alert>
 
     <SectionCard variant="plain" :title="t('basicInfo')">
+      <template v-if="canEditNative || importHint" #actions>
+        <a-space wrap>
+          <NativeSessionButton :panel="panel" :extra-disabled="importing || updating" />
+          <a-button v-if="importHint" :loading="importing || importHint?.state === 'busy'"
+            :disabled="disabled || importing || !canRunAction(panel, 'import_native')" @click="importNative">
+            <template #icon><ImportOutlined /></template>
+            {{ t('importNative') }}
+          </a-button>
+        </a-space>
+      </template>
       <a-form layout="vertical" :disabled="disabled">
         <a-row :gutter="24">
           <a-col :xs="24" :md="8">
@@ -154,7 +201,7 @@ async function choose() {
             <a-form-item>
               <template #label><FieldLabelWithHint variant="form" :text="t('core.edit.startupWait')" :hint="t('core.edit.howLongWaitAfter')" /></template>
               <a-input-number size="large" :value="waitTime" :min="0" :max="9999" :precision="0"
-                style="width: 100%" :disabled="disabled || !enabled"
+                class="okww-full-width" :disabled="disabled || !enabled"
                 @update:value="stage('Game', 'WaitTime', $event == null ? null : Number($event))"
                 @blur="commitWaitTime"
                 @press-enter="commitWaitTime" />
@@ -174,8 +221,11 @@ async function choose() {
           </a-col>
         </a-row>
       </a-form>
-      <div class="okww-maintenance-row">
-        <MaintenanceBlock :panel="panel" targets="account" />
+      <div v-if="updateHint" class="okww-maintenance-row">
+        <a-button :loading="updating || updateHint?.state === 'busy'"
+          :disabled="disabled || updating || !canRunAction(panel, 'update_game')" @click="runUpdateGame">
+          {{ t('checkUpdates') }}
+        </a-button>
         <span class="okww-control-hint">{{ t('core.edit.masChecksOfficialVersion') }}</span>
       </div>
     </SectionCard>
@@ -197,7 +247,7 @@ async function choose() {
     <AppModal v-model:open="modal" :title="t('core.edit.pickImportPath')" :ok-disabled="disabled || !selected" @ok="choose">
       <a-form layout="vertical">
         <a-form-item :label="t('core.edit.severalUsablePathsWere')">
-          <a-select v-model:value="selected" size="large" style="width: 100%" :get-popup-container="resolvePluginPopupContainer"
+          <a-select v-model:value="selected" size="large" class="okww-full-width" :get-popup-container="resolvePluginPopupContainer"
             :options="candidates.map(item => ({ value: item, label: item }))" />
         </a-form-item>
       </a-form>
