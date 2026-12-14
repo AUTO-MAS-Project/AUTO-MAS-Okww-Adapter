@@ -121,13 +121,19 @@ class BatchProxyTask(AutoProxyTask):
             result[filename] = values
         return result
 
+    def _participant_config(self, user_id: str):
+        entry = self.expander.group_entries.get(user_id)
+        if entry is not None:
+            return entry
+        return self.script_config.users[uuid.UUID(user_id)]
+
     async def check_account(self):
         result = await super().check_account()
         if result != "Pass":
             return result
         identifiers = set()
         for user in self.participants:
-            config = self.script_config.users[uuid.UUID(user.user_id)]
+            config = self._participant_config(user.user_id)
             try:
                 key = normalize_account_key(config.Info.Id)
             except ValueError as error:
@@ -149,7 +155,7 @@ class BatchProxyTask(AutoProxyTask):
         )
         today = datetime.now(tz=_utils_constants.UTC4)
         for user in self.participants:
-            config = self.script_config.users[uuid.UUID(user.user_id)]
+            config = self._participant_config(user.user_id)
             if config.Data.LastProxyDate.date() != today.date():
                 config.Data.LastProxyDate = today
                 config.Data.ProxyTimes = 0
@@ -170,7 +176,7 @@ class BatchProxyTask(AutoProxyTask):
             self.panel_snapshots[str(self.cur_user_uid)] = self.snapshot_panels(today)
 
         for user in self.participants:
-            config = self.script_config.users[uuid.UUID(user.user_id)]
+            config = self._participant_config(user.user_id)
             root = (
                 self.script_config_path
                 if config.Info.Base == "native"
@@ -206,7 +212,7 @@ class BatchProxyTask(AutoProxyTask):
         original = self.cur_user_config
         try:
             for user in self.participants:
-                self.cur_user_config = self.script_config.users[uuid.UUID(user.user_id)]
+                self.cur_user_config = self._participant_config(user.user_id)
                 self.before_started.add(user.user_id)
                 await super().run_user_scripts_before()
         finally:
@@ -353,7 +359,7 @@ class BatchProxyTask(AutoProxyTask):
         for user in self.participants:
             self.cur_user_item = user
             self.cur_user_uid = uuid.UUID(user.user_id)
-            self.cur_user_config = self.script_config.users[self.cur_user_uid]
+            self.cur_user_config = self._participant_config(user.user_id)
             self.cur_user_log = self.batch_records.get(user.user_id)
             if self.cur_user_log is None:
                 self.cur_user_log = await user.add_log_record(
