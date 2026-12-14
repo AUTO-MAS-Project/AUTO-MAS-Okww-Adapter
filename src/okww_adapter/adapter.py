@@ -35,7 +35,9 @@ class OkwwAdapter(ScriptAdapterPlugin):
         activity_game="wutheringwaves",
         desktop_session_check=lambda script, elevated: None,
         restore_pools=tuple(RESTORE_POOLS),
-        new_user_defaults=lambda: {"Info": {"Base": "native", "IfQuickConfig": False}},
+        new_user_defaults=lambda: {
+            "info": {"mode": "native", "if_quick_config": False}
+        },
     )
 
     async def pre_enable(self) -> None:

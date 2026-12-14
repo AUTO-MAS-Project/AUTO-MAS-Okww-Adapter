@@ -40,8 +40,15 @@ UI = PACKAGE / "ui"
 
 PAGES = ("script", "user", "plan")
 LEGACY_ASSETS = (
-    "install.js", "tasks.js", "panel.css", "install.html", "tasks.html", "plan.html",
-    "common.js", "fields.js", "quick.js",
+    "install.js",
+    "tasks.js",
+    "panel.css",
+    "install.html",
+    "tasks.html",
+    "plan.html",
+    "common.js",
+    "fields.js",
+    "quick.js",
 )
 LOCALES = ("zh-CN", "en-US", "ja-JP")
 
@@ -63,7 +70,9 @@ def test_translations():
     for catalog in catalogs:
         assert catalog
         assert all(
-            key.startswith(f"plugins.{NAME}.") and isinstance(value, str) and value.strip()
+            key.startswith(f"plugins.{NAME}.")
+            and isinstance(value, str)
+            and value.strip()
             for key, value in catalog.items()
         )
 
@@ -92,8 +101,12 @@ async def editor(monkeypatch, tmp_path):
     monkeypatch.setitem(config_manager._collections, "PlanConfig", plans)
     monkeypatch.setattr(Config, "plugin_registry", registry)
     monkeypatch.setattr(Plugin, "script_types", {record.uid: OkwwAdapter.decl})
-    monkeypatch.setattr(OkwwConfig, "related_config", {"PlanConfig": plans}, raising=False)
-    monkeypatch.setattr(OkwwUserConfig, "related_config", {"PlanConfig": plans}, raising=False)
+    monkeypatch.setattr(
+        OkwwConfig, "related_config", {"PlanConfig": plans}, raising=False
+    )
+    monkeypatch.setattr(
+        OkwwUserConfig, "related_config", {"PlanConfig": plans}, raising=False
+    )
 
     gate = CallGate()
     monkeypatch.setitem(Plugin._calls, record.uid, gate)
@@ -112,7 +125,9 @@ async def editor(monkeypatch, tmp_path):
 
     script_uid, script = await Config.add_script("Okww")
     _, user = await Config.add_user(str(script_uid))
-    _, plan = await Config.add_plan("OkwwPlanConfig", payload={"Info": {"Name": "Test plan"}})
+    _, plan = await Config.add_plan(
+        "OkwwPlanConfig", payload={"Info": {"Name": "Test plan"}}
+    )
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -136,7 +151,9 @@ async def test_native_okww_panels_served(editor):
     for page, entry in zip(PAGES, (script, user, plan)):
         ctx = config_editor_context(entry)
         assert ctx.blocks is None
-        assert ctx.frontendSurfaces == {page: frontend.surface_mount(name=NAME, page=page)}
+        assert ctx.frontendSurfaces == {
+            page: frontend.surface_mount(name=NAME, page=page)
+        }
 
         js = await client.get(f"{root}/{page}.js")
         css = await client.get(f"{root}/{page}.css")
@@ -170,18 +187,17 @@ async def test_panel_actions(editor, base, tmp_path):
     assert isinstance(user, OkwwUserConfig)
 
     def actions(entry):
-        return {hint["field"]: hint for hint in entry._get_ui_hints()["action"]}
+        return {hint["field"]: hint for hint in entry._get_ui_hints().get("action", [])}
 
     script_actions = actions(script)
-    assert {"edit_native", "import_native", "update_game"} <= script_actions.keys()
+    assert {"import_native", "update_game"} <= script_actions.keys()
     user_actions = actions(user)
-    assert user_actions["edit_native"]["editable"] is True
+    assert "edit_native" not in user_actions
+    assert user.info.supported_modes == script.info.supported_modes
     assert ("import_native" in user_actions) == (base != "native")
 
 
-MUTATION_ROUTES = (
-    ("PUT", "user", "/task-config", {"kind": "daily", "values": {}}),
-)
+MUTATION_ROUTES = (("PUT", "user", "/task-config", {"kind": "daily", "values": {}}),)
 
 ROUTES = (
     ("GET", "script", "/discover", None),
@@ -196,7 +212,11 @@ ROUTES = (
 
 def editor_request(editor, page):
     _, frontend, script, user, plan = editor
-    target = {"script": str(script.uid), "user": f"{script.uid}/{user.uid}", "plan": str(plan.uid)}
+    target = {
+        "script": str(script.uid),
+        "user": f"{script.uid}/{user.uid}",
+        "plan": str(plan.uid),
+    }
     return f"/api/plugin/{NAME}/editor/{page}/{target[page]}", {
         "X-Plugin-Ui-Provider": NAME,
         "X-Plugin-Ui-Page": page,
@@ -221,7 +241,9 @@ async def test_editor_endpoint_authorization(editor, method, page, suffix, body)
 
     uid = {"script": script.uid, "user": user.uid, "plan": plan.uid}[page]
     wrong_target = root.replace(str(uid), str(uuid4()))
-    response = await client.request(method, wrong_target + suffix, headers=headers, json=body)
+    response = await client.request(
+        method, wrong_target + suffix, headers=headers, json=body
+    )
     assert response.status_code == 404
 
 
@@ -234,7 +256,9 @@ async def test_editor_mutations_reject_locked_targets(editor, locked_target):
     ticket = await target.lock_s()
     try:
         for method, _, suffix, body in MUTATION_ROUTES:
-            response = await client.request(method, root + suffix, headers=headers, json=body)
+            response = await client.request(
+                method, root + suffix, headers=headers, json=body
+            )
             assert response.status_code == 409
     finally:
         await target.unlock(ticket)
@@ -245,7 +269,10 @@ async def test_editor_user_ownership_and_plans(editor):
     client, _, _, user, plan = editor
     wrong_script, _ = await Config.add_script("Okww")
     root, headers = editor_request(editor, "user")
-    response = await client.get(f"/api/plugin/{NAME}/editor/user/{wrong_script}/{user.uid}/plans", headers=headers)
+    response = await client.get(
+        f"/api/plugin/{NAME}/editor/user/{wrong_script}/{user.uid}/plans",
+        headers=headers,
+    )
     assert response.status_code == 404
 
     foreign = Config.PlanConfig.add(UniversalPlanConfig)
@@ -254,7 +281,9 @@ async def test_editor_user_ownership_and_plans(editor):
     assert response.status_code == 200
     assert response.json() == [{"value": str(plan.uid), "label": "Test plan"}]
     _, plan_headers = editor_request(editor, "plan")
-    response = await client.get(f"/api/plugin/{NAME}/editor/plan/{foreign}/current-slot", headers=plan_headers)
+    response = await client.get(
+        f"/api/plugin/{NAME}/editor/plan/{foreign}/current-slot", headers=plan_headers
+    )
     assert response.status_code == 404
 
 
@@ -276,7 +305,9 @@ async def test_current_slot_at_beijing_reset(editor, monkeypatch, mode):
 
     monkeypatch.setattr(panel_api, "datetime", Clock)
     for minute, day, weekday in ((59, 6, "Sunday"), (0, 7, "Monday")):
-        Clock.instant = datetime(2026, 12, 7, 3 if minute else 4, minute, tzinfo=timezone(timedelta(hours=8)))
+        Clock.instant = datetime(
+            2026, 12, 7, 3 if minute else 4, minute, tzinfo=timezone(timedelta(hours=8))
+        )
         expected = {
             "ALL": "ALL",
             "Weekly": weekday,
@@ -298,19 +329,34 @@ async def test_specialized_editor_reads_and_writes(editor, monkeypatch):
     root, headers = editor_request(editor, "user")
     response = await client.get(root + "/task-config?kind=monthly", headers=headers)
     assert response.status_code == 200
-    assert any(field["name"] == "Monthly Card Time" for field in response.json()["fields"])
-    response = await client.put(root + "/task-config", headers=headers, json={"kind": "monthly", "values": {"Monthly Card Time": 18}})
+    assert any(
+        field["name"] == "Monthly Card Time" for field in response.json()["fields"]
+    )
+    response = await client.put(
+        root + "/task-config",
+        headers=headers,
+        json={"kind": "monthly", "values": {"Monthly Card Time": 18}},
+    )
     assert response.status_code == 200
     response = await client.get(root + "/task-config?kind=monthly", headers=headers)
     assert response.json()["values"]["Monthly Card Time"] == 18
-    response = await client.post(root + "/startup-arguments", headers=headers, json={"custom": True, "arguments": '-t "DailyTask"'})
+    response = await client.post(
+        root + "/startup-arguments",
+        headers=headers,
+        json={"custom": True, "arguments": '-t "DailyTask"'},
+    )
     assert response.json()["arguments"] == ["-t", "DailyTask"]
 
     root, headers = editor_request(editor, "plan")
     response = await client.get(root + "/configs?day=Monday", headers=headers)
     assert response.status_code == 200
     assert {item["kind"] for item in response.json()["data"]} == {
-        "daily", "echo", "nightmare", "combat", "character", "monthly",
+        "daily",
+        "echo",
+        "nightmare",
+        "combat",
+        "character",
+        "monthly",
     }
     response = await client.get(root + "/configs?day=invalid", headers=headers)
     assert response.status_code == 422

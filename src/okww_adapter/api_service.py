@@ -83,7 +83,7 @@ def read_task_config(
     filename = PANEL_FILES[kind]
     saved = panel_values(user, kind)
     values = deepcopy(PANEL_DEFAULTS[kind])
-    owner = owner_for_mode(user.Info.Base, user_id)
+    owner = owner_for_mode(user.info.mode, user_id)
     root = None
     if owner is None:
         if config.Info.RootPath is None:
@@ -201,7 +201,7 @@ def describe_plan_configs(plan_id: str, day: str, locale: str) -> list[dict]:
             for script_id, script in Config.ScriptConfig.items()
             if isinstance(script, RuntimeOkwwConfig) and not script.is_locked
             for user_id, user in script.UserData.items()
-            if user.Info.PlanMode == plan.uid
+            if user.info.plan_mode == plan.uid
         ),
         None,
     )

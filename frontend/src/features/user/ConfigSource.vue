@@ -6,7 +6,6 @@ import { resolvePluginPopupContainer } from '@auto-mas/controls'
 import type { PluginPanelContext } from '@auto-mas/host'
 import { SectionCard } from '@auto-mas/ui'
 import { request, translator, userPath } from '../../shared/nativeConfig'
-import NativeSessionButton from '../../shared/NativeSessionButton.vue'
 import { actionHint, canRunAction } from '../../shared/panelAction'
 import type { PanelSaves } from '../../shared/panelLeave'
 
@@ -19,9 +18,8 @@ const planError = ref('')
 const loading = ref(false)
 const importing = ref(false)
 const importHint = computed(() => actionHint(panel, 'import_native'))
-const canEditNative = computed(() => Boolean(actionHint(panel, 'edit_native')))
-const current = computed(() => String(props.saves.value('Info', 'PlanMode') ?? ''))
-const base = computed(() => props.saves.value('Info', 'Base'))
+const current = computed(() => String(props.saves.value('info', 'plan_mode') ?? ''))
+const base = computed(() => props.saves.value('info', 'mode'))
 const disabled = computed(() => panel.locked.value || panel.busy.value || importing.value)
 const options = computed(() => {
   const result = [{ value: 'Fixed', label: t('core.plan.universal.fixed') }, ...plans.value]
@@ -74,19 +72,18 @@ async function importNative() {
     <a-form layout="vertical">
       <a-form-item :label="t('core.plan.selectLabel')">
         <a-select size="large" :value="current || undefined" :options="options" :loading="loading" :disabled="disabled"
-          :get-popup-container="resolvePluginPopupContainer" @change="(value: string) => saves.save('Info', 'PlanMode', value)" />
+          :get-popup-container="resolvePluginPopupContainer" @change="(value: string) => saves.save('info', 'plan_mode', value)" />
         <a-alert v-if="planError" class="okww-plan-error-alert" type="error" show-icon :message="planError">
           <template #action><a-button :loading="loading" @click="loadPlans">{{ t('core.apiErrors.retry') }}</a-button></template>
         </a-alert>
       </a-form-item>
 
-      <ConfigSourceBlock :panel="panel" embedded :show-import="false"
-        :base-binding="{ group: 'Info', field: 'Base' }" :quick-config-binding="{ group: 'Info', field: 'IfQuickConfig' }"
+      <ConfigSourceBlock :panel="panel" embedded
+        :base-binding="{ group: 'info', field: 'mode' }" :quick-config-binding="{ group: 'info', field: 'if_quick_config' }"
         :options="sources" :alert-message="t('core.edit.configSourceHintBase')" />
 
-      <a-form-item v-if="(base === 'native' && canEditNative) || ((base === 'shared' || base === 'independent') && Boolean(importHint))" class="okww-import-row">
-        <NativeSessionButton v-if="base === 'native'" :panel="panel" :extra-disabled="importing" />
-        <a-button v-else :loading="importing || importHint?.state === 'busy'"
+      <a-form-item v-if="((base === 'shared' || base === 'independent') && Boolean(importHint))" class="okww-import-row">
+        <a-button :loading="importing || importHint?.state === 'busy'"
           :disabled="disabled || !canRunAction(panel, 'import_native')" @click="importNative">
           <template #icon><ImportOutlined /></template>
           {{ t('importNative') }}

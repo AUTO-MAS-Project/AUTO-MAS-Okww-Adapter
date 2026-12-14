@@ -89,7 +89,7 @@ class ScriptConfigTask(ScriptConfigWorker):
         mode = BASE_SHARED
         if target_user_id != "Default":
             target_user_config = self.script_config.users[uuid.UUID(target_user_id)]
-            mode = _okww_config_base(target_user_config.Info.Base)
+            mode = _okww_config_base(target_user_config.info.mode)
         self.use_mas_config = mode != BASE_NATIVE
         # MAS 配置目录 owner（shared 共享 Default、independent 独立目录；native 无 MAS 配置）
         self.mas_owner = (
@@ -144,7 +144,7 @@ class ScriptConfigTask(ScriptConfigWorker):
             )
         if not self.view_only and self.cur_user_item.user_id != "Default":
             user = self.script_config.users[uuid.UUID(self.cur_user_item.user_id)]
-            if user.Info.IfQuickConfig:
+            if user.info.if_quick_config:
                 from .tools.config_fields import PANEL_FILES, runtime_panels
                 from .tools.plan import plan_panels
 

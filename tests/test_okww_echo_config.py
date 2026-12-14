@@ -155,7 +155,7 @@ def test_advanced_panels_reach_runtime_under_the_global_switch(tmp_path, quick):
     from okww_adapter.AutoProxy import AutoProxyTask
 
     user = OkwwUserConfig()
-    user.Info.IfQuickConfig = quick
+    user.info.if_quick_config = quick
     user.Task.NativeConfigs = {
         "NightmareNestTask.json": {"Which to Farm": ["Tacet Discord Nest"]},
         "AutoCombatTask.json": {"Switch to Healer before and after Combat": False},
@@ -218,7 +218,7 @@ async def test_plan_fields_are_readonly_and_not_saved_as_account_defaults(monkey
         },
     )
     config_manager.register_collection("PlanConfig", plans)
-    user.Info.PlanMode = pid
+    user.info.plan_mode = pid
     await user.commit()
     context = SimpleNamespace(ScriptConfig={sid: config}, PlanConfig=plans)
     monkeypatch.setattr(api_service, "Config", context)
@@ -343,7 +343,7 @@ def test_echo_override_preserves_source_and_respects_quick_config(tmp_path, quic
     from okww_adapter.AutoProxy import AutoProxyTask
 
     user = OkwwUserConfig()
-    user.Info.IfQuickConfig = quick
+    user.info.if_quick_config = quick
     user.Task.FarmEchoConfig = {
         "Teleport to Boss": "Boss Challenge",
         "Repeat Farm Count": 5,

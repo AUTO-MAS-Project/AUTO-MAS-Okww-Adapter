@@ -38,7 +38,7 @@ const activeFilename = computed(() =>
 
 const overlayEnabled = computed(() => {
   void panel.configRevision.value
-  return panel.values.value.Info?.IfQuickConfig !== false
+  return panel.values.value.info?.if_quick_config !== false
 })
 const forcedExit = computed(() => {
   void panel.configRevision.value

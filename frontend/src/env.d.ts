@@ -582,7 +582,6 @@ declare module '@auto-mas/blocks' {
       quickConfigBinding?: ConfigFieldBinding
       options?: ConfigModeOption[]
       alertMessage?: string
-      showImport?: boolean
       showActions?: boolean
       showQuickConfig?: boolean
       quickConfigReadonly?: boolean

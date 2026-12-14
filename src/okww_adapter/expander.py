@@ -70,7 +70,7 @@ class OkwwExpander(UserExpander):
 
     def can_run_user(self, entry):
         return super().can_run_user(entry) and (
-            self.task_info.mode != TaskMode.AUTO_PROXY or entry.Info.RemainedDay != 0
+            self.task_info.mode != TaskMode.AUTO_PROXY or entry.info.remained_day != 0
         )
 
     async def prepare(self):
@@ -229,7 +229,7 @@ class OkwwExpander(UserExpander):
                 worker = self.build_worker(user, config)
                 try:
                     if await self.account_ready(worker):
-                        key = normalize_account_key(config.Info.Id)
+                        key = normalize_account_key(config.info.id)
                         duplicate |= key in keys
                         keys.add(key)
                         candidates.append(worker)

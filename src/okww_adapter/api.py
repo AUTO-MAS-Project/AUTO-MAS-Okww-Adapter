@@ -132,8 +132,8 @@ async def get_okww_task_config_api(
         values, fields = describe_task_config(scriptId, userId, kind)
         user = get_script(scriptId).users[userId]
         return OkwwTaskConfigOut(
-            base=user.Info.Base,
-            if_quick_config=user.Info.IfQuickConfig,
+            base=user.info.mode,
+            if_quick_config=user.info.if_quick_config,
             code=200,
             status="success",
             message="",

@@ -290,7 +290,7 @@ class AutoProxyTask(OkwwProxyWorker):
         ):
             await self.cur_user_item.set_state(status="跳过")
             return "今日代理次数已达上限, 跳过该账号"
-        if self.cur_user_config.Info.RemainedDay == 0:
+        if self.cur_user_config.info.remained_day == 0:
             await self.cur_user_item.set_state(status="跳过")
             return "账号剩余天数为 0, 跳过该账号"
 
@@ -338,7 +338,7 @@ class AutoProxyTask(OkwwProxyWorker):
                 # 命中结果必须告诉用户：静默换到另一份安装会让人不知情
                 fallback = await asyncio.to_thread(
                     _service_wuthering_waves.discover_wuthering_waves_fallback,
-                    str(self.cur_user_config.Info.Resource),
+                    str(self.cur_user_config.info.server),
                 )
                 if fallback.launcher_path is not None:
                     launcher_path = fallback.launcher_path
@@ -394,7 +394,7 @@ class AutoProxyTask(OkwwProxyWorker):
                         f"未解析出鸣潮客户端程序，已运行检测与收尾改按进程名处理: {e}"
                     )
 
-        config_base = _okww_config_base(self.cur_user_config.Info.Base)
+        config_base = _okww_config_base(self.cur_user_config.info.mode)
         if config_base == _utils_constants.BASE_NATIVE:
             config_dir = root / _OKWW_REL_CONFIG_DIR
             if not config_dir.is_dir() or not any(
@@ -450,8 +450,8 @@ class AutoProxyTask(OkwwProxyWorker):
         # 为空，报告聚合时自然不含其节点详情。
         self._prepare_log_details(
             self.script_log_path,
-            mode=self.cur_user_config.Notify.PushLogMode,
-            enabled=self.cur_user_config.Notify.PushLogMode != "关闭",
+            mode=self.cur_user_config.notify.push_log_mode,
+            enabled=self.cur_user_config.notify.push_log_mode != "关闭",
             rotated_name=f"{self.script_log_path.stem}.%Y-%m-%d{self.script_log_path.suffix}",
         )
 
@@ -533,7 +533,7 @@ class AutoProxyTask(OkwwProxyWorker):
         await self._confirm_stopped(stop_game=False)
         _configure_okww_launcher(self.script_root_path)
 
-        config_base = _okww_config_base(self.cur_user_config.Info.Base)
+        config_base = _okww_config_base(self.cur_user_config.info.mode)
         if config_base != _utils_constants.BASE_NATIVE:
             # 下发前归档 MAS 配置到账号池（下发源，运行回写与覆写常规配置覆盖会
             # 改它；指纹去重，失败不阻断运行）。目标路径按三态 owner（shared 来源
@@ -925,7 +925,7 @@ class AutoProxyTask(OkwwProxyWorker):
                 and self.script_config.Game.Enabled
                 and (self.game_manager is not None)
             ):
-                account_id = (self.cur_user_config.Info.Id or "").strip()
+                account_id = (self.cur_user_config.info.id or "").strip()
                 if not account_id:
                     await self._push_dispatch_log(
                         "未配置账号标识，MAS 不会切换账号，将使用当前已登录的账号"
@@ -1287,10 +1287,10 @@ class AutoProxyTask(OkwwProxyWorker):
         if self.run_complete:
             if (
                 self.cur_user_config.Data.ProxyTimes == 0
-                and self.cur_user_config.Info.RemainedDay != -1
+                and self.cur_user_config.info.remained_day != -1
             ):
-                self.cur_user_config.Info.RemainedDay = (
-                    self.cur_user_config.Info.RemainedDay - 1
+                self.cur_user_config.info.remained_day = (
+                    self.cur_user_config.info.remained_day - 1
                 )
                 await self.cur_user_config.commit()
             self.cur_user_config.Data.ProxyTimes = (

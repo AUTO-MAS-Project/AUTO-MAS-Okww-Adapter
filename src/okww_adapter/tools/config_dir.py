@@ -18,7 +18,7 @@
 
 """OK-WW 账号配置目录初始化：上游脚本默认配置 → MAS 账号配置目录。
 
-MAS 账号配置目录的 owner 由 ``Info.Base`` 三态决定（shared=共享 Default、
+MAS 账号配置目录的 owner 由 ``info.mode`` 三态决定（shared=共享 Default、
 independent=当前账号独立目录、native=不建 MAS 平行全量配置），统一经
 :func:`~app.task.Okww.tools.backup_archive.owner_for_mode` 解析；上游默认
 配置取自脚本共享目录内的 ok-ww 原生 working 配置。目录初始化原属
@@ -124,15 +124,43 @@ async def ensure_user_config_dir(
 
 async def import_native_config(owner: OkwwConfig | OkwwUserConfig) -> None:
     """使用触发配置的身份与来源导入工作配置，并持锁等待文件操作结束。"""
-    async with owner.lock_native_import() as script:
+    from auto_mas_core import Config
+
+    script = (
+        owner
+        if isinstance(owner, OkwwConfig)
+        else (owner.parent.parent if owner.parent is not None else None)
+    )
+    if (
+        not isinstance(script, OkwwConfig)
+        or script.deleted
+        or Config.ScriptConfig.get(script.uid) is not script
+    ):
+        raise ReportableError("托管配置已不存在，请刷新后重试")
+    ticket = await script.try_lock_x(cascade=True)
+    if ticket is None:
+        raise ReportableError("托管或账号正在使用，无法导入配置")
+    try:
+        if owner.deleted or (
+            owner is not script and script.users.get(owner.uid) is not owner
+        ):
+            raise ReportableError("账号配置已不存在，请刷新后重试")
         base = (
-            _okww_config_base(owner.Info.Base)
+            _okww_config_base(owner.info.mode)
             if isinstance(owner, OkwwUserConfig)
             else BASE_SHARED
         )
         if base == BASE_NATIVE:
             raise ReportableError("原生来源直接使用 OK-WW 原有配置，不支持导入")
-        target = owner.native_import_directory(shared=base == BASE_SHARED)
+        directory = "Default" if base == BASE_SHARED else str(owner.uid)
+        try:
+            target = (
+                Config.data_path.resolve() / str(script.uid) / directory / "ConfigFile"
+            )
+            if target.resolve() != target:
+                raise ReportableError("配置导入目录不能指向其他位置")
+        except (OSError, RuntimeError) as error:
+            raise ReportableError("无法确认配置导入目录，请检查目录权限") from error
         try:
             await asyncio.to_thread(
                 _import_config,
@@ -146,6 +174,8 @@ async def import_native_config(owner: OkwwConfig | OkwwUserConfig) -> None:
             raise ReportableError(
                 "OK-WW 原生配置导入失败，请检查配置目录权限"
             ) from error
+    finally:
+        await script.unlock(ticket)
 
 
 def _import_config(
@@ -194,7 +224,7 @@ def _import_config(
             else [
                 user
                 for user in script.users.values()
-                if _okww_config_base(user.Info.Base) == BASE_SHARED
+                if _okww_config_base(user.info.mode) == BASE_SHARED
             ]
         )
         rollback = None

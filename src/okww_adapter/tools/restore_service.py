@@ -24,7 +24,7 @@
 备份文件级原语见同目录 ``backup_archive``。
 
 mas 池 = 「MAS 为该账号维护的全部配置」：ConfigFile 目录副本 + 侧车
-（Info.Id 账号 + 覆写常规配置覆盖层字段）。页面任务配置卡片的字段存在 MAS
+（info.id 账号 + 覆写常规配置覆盖层字段）。页面任务配置卡片的字段存在 MAS
 账号配置里、运行时才覆盖进 DailyTask.json——备份/恢复两端都带上侧车字段
 （恢复后按段回填表单，对齐 ZzzOd / MAA 字段回填模式），预览与页面认知
 才一致。**池恒按账号分桶**（侧车是账号级的，shared 来源多账号若共享一个
@@ -67,7 +67,7 @@ def _user_guard(ctx: _utils_config_restore.RestoreContext) -> None:
 
 
 async def _set_base(ctx: _utils_config_restore.RestoreContext, base: str) -> None:
-    """跨来源恢复确认后把 ``Info.Base`` 写回备份时点（tri_state 必须）。
+    """跨来源恢复确认后把 ``info.mode`` 写回备份时点（tri_state 必须）。
 
     基座校验到备份 Base ≠ 当前 Base 时回调；写回后 restore 按当前 Base
     解析 owner，恢复目标自然就是备份 Base 的目录（跨来源恢复 = 目录
@@ -75,7 +75,7 @@ async def _set_base(ctx: _utils_config_restore.RestoreContext, base: str) -> Non
     """
 
     user = ctx.script_config.users[uuid.UUID(ctx.user_id)]
-    await user.update(type(user).model_validate({"Info": {"Base": base}}))
+    await user.update(type(user).model_validate({"info": {"mode": base}}))
 
 
 def _mas_owner(ctx: _utils_config_restore.RestoreContext) -> str | None:
@@ -93,7 +93,7 @@ def _mas_owner(ctx: _utils_config_restore.RestoreContext) -> str | None:
 
     try:
         uid = uuid.UUID(ctx.user_id)
-        base = _okww_config_base(ctx.script_config.users[uid].Info.Base)
+        base = _okww_config_base(ctx.script_config.users[uid].info.mode)
     except (ValueError, KeyError, TypeError):
         return None
     return owner_for_mode(base, ctx.user_id)
@@ -199,7 +199,7 @@ async def _restore_mas(ctx: _utils_config_restore.RestoreContext, ts: str) -> No
         ts,
         _mas_dir_for_owner(ctx, owner),
         overlay=read_overlay_values(user),
-        base=str(user.Info.Base or "").strip() or None,
+        base=str(user.info.mode or "").strip() or None,
     )
     if restored_overlay:
         # 侧车字段按段分组回填（Info 账号 / Task 覆盖层，对齐 MAA 分组回填）：
