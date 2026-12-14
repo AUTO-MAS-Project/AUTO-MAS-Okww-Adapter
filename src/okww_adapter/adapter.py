@@ -29,7 +29,7 @@ class OkwwAdapter(ScriptAdapterPlugin):
             TaskMode.SCRIPT_VIEW,
         ),
         activity_game="wutheringwaves",
-        desktop_session_check=lambda script, elevated: None,
+        execution_session_check=lambda script, context: None,
         restore_pools=tuple(RESTORE_POOLS),
         new_user_defaults=lambda: {"Info": {"Base": "native", "IfQuickConfig": False}},
     )

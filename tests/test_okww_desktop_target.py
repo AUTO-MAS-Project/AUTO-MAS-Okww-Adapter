@@ -1,4 +1,4 @@
-"""分身用序列化后的路径限定窗口，重启后只接受同一安装的新进程。"""
+"""多安装路径限定窗口，重启后只接受同一安装的新进程。"""
 
 import os
 import shutil
@@ -9,34 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from okww_adapter import desktop_actions
 from okww_adapter.tools import account_switch as switch
 from okww_adapter.tools import launcher_start
-
-
-def test_launcher_window_and_maintenance_accept_serialized_paths(monkeypatch, tmp_path):
-    launcher = tmp_path / "launcher.exe"
-    client = tmp_path / "client.exe"
-    monkeypatch.setattr(
-        launcher_start._game_window, "find_window", lambda *args, **kwargs: None
-    )
-
-    def client_pids(client_path, launcher_path):
-        assert client_path == client
-        assert launcher_path == launcher
-        return set()
-
-    monkeypatch.setattr(launcher_start, "find_client_pids", client_pids)
-    code, _ = desktop_actions.run_action(
-        "okww_has_launcher_window", {"launcher_path": str(launcher)}, on_log=None
-    )
-    assert code == 1
-    code, value = desktop_actions.run_action(
-        "okww_detect_maintenance",
-        {"launcher_path": str(launcher), "client_path": str(client)},
-        on_log=None,
-    )
-    assert (code, value) == (0, "null")
 
 
 @pytest.mark.skipif(os.name != "nt", reason="用同名的临时 Windows 进程模拟两个安装")
