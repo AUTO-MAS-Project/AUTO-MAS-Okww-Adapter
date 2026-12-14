@@ -3,12 +3,15 @@ import { computed, ref, watch } from 'vue'
 import type { PluginPanelContext } from '@auto-mas/host'
 import { FieldLabelWithHint } from '@auto-mas/ui'
 import { request, translator, userPath } from '../../shared/nativeConfig'
+import { useStartupArguments } from './useStartupArguments'
 import type { PanelSaves } from '../../shared/panelLeave'
 
 const props = defineProps<{ panel: PluginPanelContext; saves: PanelSaves }>()
 const panel = props.panel
 const t = translator(panel)
-const drafts = props.saves.draftsFor<{ custom: boolean; arguments: string }>('arguments')
+const { drafts, stageArguments, save } = useStartupArguments(panel, props.saves, snapshot =>
+  request(panel, 'POST', userPath(panel) + '/startup-arguments', snapshot)
+)
 const preview = ref('')
 const error = ref('')
 const loading = ref(false)
@@ -48,32 +51,6 @@ watch(
   },
   { immediate: true },
 )
-
-function save() {
-  const snapshot = drafts.startup
-  if (!snapshot || disabled.value) return
-  return props.saves.submitConfig('startup-arguments', async () => {
-    if (snapshot.custom) await request(panel, 'POST', userPath(panel) + '/startup-arguments', snapshot)
-    return [
-      { group: 'Task', field: 'IfCustomArguments', value: snapshot.custom },
-      { group: 'Task', field: 'CustomArguments', value: snapshot.arguments },
-    ]
-  }, () => {
-    if (drafts.startup === snapshot) delete drafts.startup
-  }, () => { delete drafts.startup })
-}
-
-function stageArguments(value: string) {
-  if (
-    !props.saves.failures.value.has('startup-arguments')
-    && panel.values.value.Task?.IfCustomArguments === true
-    && String(panel.values.value.Task?.CustomArguments ?? '') === value
-  ) {
-    delete drafts.startup
-  } else {
-    drafts.startup = { custom: true, arguments: value }
-  }
-}
 
 async function toggle(enabled: boolean) {
   if (enabled) {

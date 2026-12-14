@@ -54,7 +54,7 @@ export function useTaskConfigStore(
     for (const kind of Object.keys(drafts) as PanelKind[]) {
       const draft = drafts[kind]!
       for (const name of Object.keys(draft)) {
-        if (!saves.failures.value.has(`task:${kind}:${name}`)) delete draft[name]
+        if (!saves.isPending(`task:${kind}:${name}`)) delete draft[name]
       }
     }
   }

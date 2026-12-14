@@ -121,3 +121,20 @@ test('a committed write invalidates an in-flight read even without a newer GET',
     await saves.idle()
   }
 })
+
+test('clearNonFailedDrafts preserves an in-flight draft', async () => {
+  const { add, puts, gets, displayed, store } = setup()
+  const first = add('B')
+  await flush()
+  store.clearNonFailedDrafts()
+  assert.deepEqual(displayed(), ['A', 'B'])
+  const second = add('C')
+  puts[0].resolve()
+  await first
+  await flush()
+  assert.deepEqual(puts[1].value, ['A', 'B', 'C'])
+  puts[1].resolve()
+  assert.equal(await second, true)
+  assert.deepEqual(displayed(), ['A', 'B', 'C'])
+  gets[0].resolve(panel(['A', 'B', 'C']))
+})

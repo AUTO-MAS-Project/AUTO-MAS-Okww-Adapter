@@ -65,7 +65,7 @@ export function usePanelSaves(panel: PluginPanelContext) {
       } catch (error) {
         if (isCurrent()) {
           failures.value = new Map(failures.value).set(key, {
-            run: () => submit(key, run, onSaved, onDiscard),
+            run: () => (isCurrent() && !tails.has(key) ? submit(key, run, onSaved, onDiscard) : Promise.resolve(false)),
             message: error instanceof Error ? error.message : String(error),
             discard: onDiscard,
           })
@@ -187,9 +187,11 @@ export function usePanelSaves(panel: PluginPanelContext) {
     return key in drafts ? drafts[key] : panel.values.value[group]?.[field]
   }
 
+  const isPending = (key: string) => tails.has(key) || failures.value.has(key)
+
   function stage(group: string, field: string, value: PluginPanelValue) {
     const key = group + '.' + field
-    if (!tails.has(key) && !failures.value.has(key) && panel.values.value[group]?.[field] === value) {
+    if (!isPending(key) && panel.values.value[group]?.[field] === value) {
       delete drafts[key]
     } else {
       drafts[key] = value
@@ -206,7 +208,7 @@ export function usePanelSaves(panel: PluginPanelContext) {
     })
   }
 
-  return { draftsFor, value, stage, save, track, submit, submitConfig, idle, failures, discard }
+  return { draftsFor, isPending, value, stage, save, track, submit, submitConfig, idle, failures, discard }
 }
 
 export type PanelSaves = ReturnType<typeof usePanelSaves>

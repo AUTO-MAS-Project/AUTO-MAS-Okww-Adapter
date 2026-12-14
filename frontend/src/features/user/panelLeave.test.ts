@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { effectScope, ref } from 'vue'
-import type { PluginPanelContext, PluginPanelLeaveGuard } from '@auto-mas/host'
+import type { PluginPanelChange, PluginPanelContext, PluginPanelFields, PluginPanelLeaveGuard } from '@auto-mas/host'
 import { usePanelSaves } from '../../shared/panelLeave.ts'
+import { useStartupArguments } from './useStartupArguments.ts'
 import { useTaskConfigStore } from './useTaskConfigStore.ts'
 
 // Header navigation starts outside the plugin, with no field left to blur.
@@ -74,6 +75,68 @@ test('unsubmitted startup arguments survive lock and cancellation until confirme
   assert.equal(drafts.startup.arguments, '--custom')
   assert.equal(await leave(), true)
   assert.deepEqual(drafts, {})
+})
+
+test('A -> B -> A supersedes B while its startup argument validation is pending', async t => {
+  const task: PluginPanelFields = { IfCustomArguments: true, CustomArguments: 'A' }
+  const panel = {
+    locked: ref(false),
+    busy: ref(false),
+    configRevision: ref(0),
+    values: ref({ Task: task }),
+    saveConfig: t.mock.fn(async (changes: PluginPanelChange[]) => {
+      for (const { field, value } of changes) task[field] = value
+      return { ok: true }
+    }),
+  }
+  const host = panel as unknown as PluginPanelContext
+  const saves = usePanelSaves(host)
+  const started = Promise.withResolvers<void>()
+  const validation = Promise.withResolvers<void>()
+  const { stageArguments, save, drafts } = useStartupArguments(host, saves, async snapshot => {
+    if (snapshot.arguments === 'B') {
+      started.resolve()
+      await validation.promise
+    }
+  })
+
+  stageArguments('B')
+  const first = save()
+  await started.promise
+  stageArguments('A')
+  const second = save()
+  validation.resolve()
+  await Promise.all([first, second])
+
+  assert.equal(task.CustomArguments, 'A')
+  assert.equal(panel.saveConfig.mock.callCount(), 1)
+  assert.deepEqual(drafts, {})
+  assert.equal(saves.failures.value.size, 0)
+  assert.equal(usePanelSaves(host).value('Task', 'CustomArguments'), 'A')
+})
+
+test('a stale retry cannot overwrite a newer in-flight save', async t => {
+  const { saves } = setup(t)
+  const written: string[] = []
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const first = saves.submit('task:daily:items', async () => {
+    written.push('B')
+    throw new Error('409 Conflict')
+  })
+  assert.equal(await first, false)
+  const retryB = saves.failures.value.get('task:daily:items')!
+  const second = saves.submit('task:daily:items', async () => {
+    written.push('C')
+    started.resolve()
+    await release.promise
+  })
+  await started.promise
+  assert.equal(await retryB.run(), false)
+  release.resolve()
+  assert.equal(await second, true)
+  assert.deepEqual(written, ['B', 'C'])
+  assert.equal(saves.failures.value.size, 0)
 })
 
 test('busy blocks staged script input but permits a clean leave', async t => {
