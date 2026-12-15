@@ -892,22 +892,6 @@ async def async_switch_account(
     on_log: Callable[[str], None] | None = None,
 ) -> bool:
     """async 版本：在后台线程执行完整切换流程，避免阻塞事件循环。"""
-    from auto_mas_core.host.utils_common_process_session import desktop_process_target
-
-    if (desktop := desktop_process_target.get()) is not None:
-        from okww_adapter.desktop_actions import run_desktop_action
-
-        return await run_desktop_action(
-            desktop,
-            "okww_switch_account",
-            {
-                "account_id": account_id,
-                "client_path": str(client_path) if client_path else None,
-                "launcher_path": str(launcher_path) if launcher_path else None,
-            },
-            on_log=on_log,
-        )
-
     stop = Event()
     token = _stop_event.set(stop)
     try:

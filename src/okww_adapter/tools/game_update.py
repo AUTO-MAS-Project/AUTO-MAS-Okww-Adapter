@@ -10,7 +10,6 @@ from pathlib import Path
 
 from auto_mas_core.host.task_proxy_helpers import kill_pids
 from auto_mas_core.host.utils import ProcessManager, get_logger
-from auto_mas_core.host.utils_common_process_session import desktop_process_target
 
 from okww_adapter.tools import wuthering_waves
 
@@ -63,18 +62,7 @@ async def update_game_via_launcher(
 
     try:
         await on_progress("正在通过官方启动器检查鸣潮更新...")
-        if (desktop := desktop_process_target.get()) is not None:
-            from okww_adapter.desktop_actions import run_desktop_action
-
-            if not await run_desktop_action(
-                desktop,
-                "okww_has_launcher_window",
-                {"launcher_path": str(launcher_path)},
-            ):
-                await manager.open_process(
-                    launcher_path, retain_desktop_descendants=True
-                )
-        elif not await asyncio.to_thread(
+        if not await asyncio.to_thread(
             launcher_start.has_launcher_window, launcher_path
         ):
             await manager.open_process(launcher_path)

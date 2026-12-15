@@ -121,13 +121,25 @@ class BatchProxyTask(AutoProxyTask):
             result[filename] = values
         return result
 
+    def _participant_config(self, user_id: str):
+        entries = self.expander.group_entries
+        if entries:
+            return entries[user_id]
+        # 普通分身派发只收到当前 worker 的账号配置，没有完整用户表。
+        if user_id == self.user_info.user_id:
+            return self.user_config
+        if self.expander.account_group_scope is not None or len(self.participants) == 1:
+            raise ValueError(f"未收到参与账号「{user_id}」的配置")
+        # 主桌面批跑的其余账号已由展开器在本地加锁。
+        return self.script_config.users[uuid.UUID(user_id)]
+
     async def check_account(self):
         result = await super().check_account()
         if result != "Pass":
             return result
         identifiers = set()
         for user in self.participants:
-            config = self.script_config.users[uuid.UUID(user.user_id)]
+            config = self._participant_config(user.user_id)
             try:
                 key = normalize_account_key(config.Info.Id)
             except ValueError as error:
@@ -149,7 +161,7 @@ class BatchProxyTask(AutoProxyTask):
         )
         today = datetime.now(tz=_utils_constants.UTC4)
         for user in self.participants:
-            config = self.script_config.users[uuid.UUID(user.user_id)]
+            config = self._participant_config(user.user_id)
             if config.Data.LastProxyDate.date() != today.date():
                 config.Data.LastProxyDate = today
                 config.Data.ProxyTimes = 0
@@ -170,7 +182,7 @@ class BatchProxyTask(AutoProxyTask):
             self.panel_snapshots[str(self.cur_user_uid)] = self.snapshot_panels(today)
 
         for user in self.participants:
-            config = self.script_config.users[uuid.UUID(user.user_id)]
+            config = self._participant_config(user.user_id)
             root = (
                 self.script_config_path
                 if config.Info.Base == "native"
@@ -206,7 +218,7 @@ class BatchProxyTask(AutoProxyTask):
         original = self.cur_user_config
         try:
             for user in self.participants:
-                self.cur_user_config = self.script_config.users[uuid.UUID(user.user_id)]
+                self.cur_user_config = self._participant_config(user.user_id)
                 self.before_started.add(user.user_id)
                 await super().run_user_scripts_before()
         finally:
@@ -353,7 +365,7 @@ class BatchProxyTask(AutoProxyTask):
         for user in self.participants:
             self.cur_user_item = user
             self.cur_user_uid = uuid.UUID(user.user_id)
-            self.cur_user_config = self.script_config.users[self.cur_user_uid]
+            self.cur_user_config = self._participant_config(user.user_id)
             self.cur_user_log = self.batch_records.get(user.user_id)
             if self.cur_user_log is None:
                 self.cur_user_log = await user.add_log_record(
