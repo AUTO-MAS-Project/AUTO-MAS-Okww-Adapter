@@ -50,7 +50,7 @@ LEGACY_ASSETS = (
     "fields.js",
     "quick.js",
 )
-LOCALES = ("zh-CN", "en-US", "ja-JP")
+LOCALES = ("zh-CN", "zh-TW", "en-US", "ja-JP", "de-DE", "sv-SE")
 
 
 def test_panel_javascript():
@@ -66,7 +66,7 @@ def test_translations():
         json.loads((PACKAGE / "i18n" / f"{locale}.json").read_text(encoding="utf-8"))
         for locale in LOCALES
     ]
-    assert catalogs[0].keys() == catalogs[1].keys() == catalogs[2].keys()
+    assert all(catalog.keys() == catalogs[0].keys() for catalog in catalogs[1:])
     for catalog in catalogs:
         assert catalog
         assert all(
