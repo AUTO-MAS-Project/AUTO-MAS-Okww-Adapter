@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 from app.task.history_core import TaskHistorySession
+from app.utils.common import security
 from auto_mas_core.host.core import Config, Notify, Publisher
 from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_task import TaskItem, TaskScriptItem, TaskUserItem
@@ -32,7 +33,12 @@ def write_success_log(native):
 
 
 @pytest_asyncio.fixture
-async def proxy_runtime(tmp_path, monkeypatch):
+async def proxy_runtime(tmp_path, monkeypatch, request):
+    # 保留账号加密字段的序列化，测试不依赖 Windows DPAPI。
+    monkeypatch.setattr(security, "dpapi_encrypt", lambda value: value.encode().hex())
+    monkeypatch.setattr(
+        security, "dpapi_decrypt", lambda value: bytes.fromhex(value).decode()
+    )
     (tmp_path / "mas").mkdir()
     monkeypatch.chdir(tmp_path / "mas")
     monkeypatch.setattr(Config, "data_path", tmp_path / "data")
@@ -54,7 +60,7 @@ async def proxy_runtime(tmp_path, monkeypatch):
     )
     await root.scripts.commit()
     script = root.scripts[sid]
-    for name in ("A", "B"):
+    for name in getattr(request, "param", ("A", "B")):
         uid = config.users.add(
             OkwwUserConfig,
             payload={
@@ -395,6 +401,55 @@ def test_worker_import_and_snapshot_recover_handle_minimal_script_config(
     (install / "data/apps/ok-ww/working/configs").mkdir(parents=True)
     snapshot = NativeSnapshot(install)
     snapshot.recover(install)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("proxy_runtime", [("A",)], indirect=True)
+async def test_okww_single_uses_worker_account_in_child_session(
+    proxy_runtime, monkeypatch
+):
+    from contextlib import asynccontextmanager
+
+    expander, native = proxy_runtime
+    config, script = expander.script_config, expander.script_info
+    config.Game.AccountSwitchMethod = "OKWW_SINGLE"
+    await config.commit()
+    [account] = config.users.values()
+    [user] = script.users.values()
+    # 普通分身派发只在单账号租约中提供配置，不同步托管的用户集合。
+    config.users.data.clear()
+    config.users.order.clear()
+    assert not config.users
+
+    @asynccontextmanager
+    async def account_scope(task_user):
+        assert task_user is user
+        yield account
+
+    expander.account_scope = account_scope
+    group_scope = AsyncMock()
+    expander.account_group_scope = group_scope
+
+    launches = []
+
+    async def upstream(*args, **kwargs):
+        accounts = json.loads((native / "MultiAccountConfig.json").read_text())[
+            "accounts"
+        ]
+        launches.append((kwargs["args"], [entry["account_key"] for entry in accounts]))
+        (native / "MultiAccountResults.json").write_text(
+            json.dumps({"A": {"status": "success"}})
+        )
+        write_success_log(native)
+
+    monkeypatch.setattr(AutoProxy, "start_okww", upstream)
+    await asyncio.wait_for(expander.run(), timeout=25)
+
+    group_scope.assert_not_called()
+    assert expander.error is None
+    assert launches == [(["-t", "MultiAccountConfigTask", "-e"], ["A"])]
+    assert user.status == "完成"
+    assert account.Data.ProxyTimes == 1
 
 
 @pytest.mark.asyncio

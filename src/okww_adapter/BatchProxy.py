@@ -122,9 +122,15 @@ class BatchProxyTask(AutoProxyTask):
         return result
 
     def _participant_config(self, user_id: str):
-        entry = self.expander.group_entries.get(user_id)
-        if entry is not None:
-            return entry
+        entries = self.expander.group_entries
+        if entries:
+            return entries[user_id]
+        # 普通分身派发只收到当前 worker 的账号配置，没有完整用户表。
+        if user_id == self.user_info.user_id:
+            return self.user_config
+        if self.expander.account_group_scope is not None or len(self.participants) == 1:
+            raise ValueError(f"未收到参与账号「{user_id}」的配置")
+        # 主桌面批跑的其余账号已由展开器在本地加锁。
         return self.script_config.users[uuid.UUID(user_id)]
 
     async def check_account(self):
