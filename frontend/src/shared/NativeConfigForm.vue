@@ -16,19 +16,12 @@
             <div v-if="hints[field.name]">{{ hints[field.name] }}</div>
             <div v-if="field.disabled && !forcedFields.includes(field.name)">{{ t('core.edit.okwwPlanManaged') }}</div>
           </template>
-          <a-switch
-            v-if="field.type === 'bool'"
-            :aria-label="label(field.name)"
-            :checked="values[field.name] === true"
-            :disabled="disabled || field.disabled"
-            @update:checked="(checked: boolean | string | number) => emit('change', field.name, checked === true)"
-          />
           <DeclarativeControl
-            v-else-if="field.type === 'select'"
+            v-if="field.type === 'bool' || field.type === 'select'"
             compact
-            component="select"
+            :component="field.type === 'bool' ? 'switch' : field.type"
             :label="label(field.name)"
-            :model-value="values[field.name]"
+            :model-value="field.type === 'bool' ? values[field.name] === true : values[field.name]"
             :disabled="disabled || field.disabled"
             :options="optionsFor(field)"
             :get-popup-container="resolvePluginPopupContainer"
