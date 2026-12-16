@@ -22,7 +22,6 @@ import time
 import uuid
 from contextlib import suppress
 from datetime import datetime
-from functools import partial
 from pathlib import Path
 
 from auto_mas_core.host.core import Notify, Publisher
@@ -66,10 +65,6 @@ from auto_mas_core.host.utils import (
 )
 from auto_mas_core.host.utils import constants as _utils_constants
 from auto_mas_core.host.utils import io as _utils_io
-from auto_mas_core.host.utils_common_process_session import (
-    DesktopProcessTarget,
-    desktop_process_target,
-)
 
 from okww_adapter.tools import wuthering_waves as _service_wuthering_waves
 
@@ -808,31 +803,7 @@ class AutoProxyTask(OkwwProxyWorker):
             find_client_pids(self.game_process_path, self.launcher_path)
         )
 
-    async def _desktop_maintenance_detect(
-        self, desktop: DesktopProcessTarget
-    ) -> str | None:
-        from okww_adapter.desktop_actions import detect_desktop_maintenance
-
-        return await detect_desktop_maintenance(
-            desktop,
-            "okww_detect_maintenance",
-            {
-                "client_path": str(self.game_process_path)
-                if self.game_process_path
-                else None,
-                "launcher_path": str(self.launcher_path)
-                if self.launcher_path
-                else None,
-            },
-        )
-
     async def run_account(self):
-        desktop = desktop_process_target.get()
-        detect_in_desktop = (
-            partial(self._desktop_maintenance_detect, desktop)
-            if desktop is not None
-            else None
-        )
         self.curdate = datetime.now(tz=_utils_constants.UTC4).strftime("%Y-%m-%d")
         if self.cur_user_config.Data.LastProxyDate.strftime("%Y-%m-%d") != self.curdate:
             self.cur_user_config.Data.LastProxyDate = datetime.now(
@@ -903,9 +874,7 @@ class AutoProxyTask(OkwwProxyWorker):
             # 鸣潮尚未接入维护公告源；游戏窗口就绪后按明确维护弹窗跳过当前账号。
             # 登录期间再由切号流程检查同一判据，避免维护被误判为登录失败；
             # 维护不会在重试间隔内结束，不再消耗剩余尝试次数
-            if await self.skip_on_game_maintenance(
-                self._maintenance_detect, detect_in_desktop=detect_in_desktop
-            ):
+            if await self.skip_on_game_maintenance(self._maintenance_detect):
                 break
 
             if (
@@ -1013,7 +982,6 @@ class AutoProxyTask(OkwwProxyWorker):
                 self.watch_game_maintenance(
                     self._maintenance_detect,
                     self.wait_event,
-                    detect_in_desktop=detect_in_desktop,
                 )
             )
             try:

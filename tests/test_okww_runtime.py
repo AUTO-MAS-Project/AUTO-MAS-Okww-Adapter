@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 from app.task.history_core import TaskHistorySession
+from app.utils.common import security
 from auto_mas_core.host.core import Config, Notify, Publisher
 from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_task import TaskItem, TaskScriptItem, TaskUserItem
@@ -32,7 +33,12 @@ def write_success_log(native):
 
 
 @pytest_asyncio.fixture
-async def proxy_runtime(tmp_path, monkeypatch):
+async def proxy_runtime(tmp_path, monkeypatch, request):
+    # 保留账号加密字段的序列化，测试不依赖 Windows DPAPI。
+    monkeypatch.setattr(security, "dpapi_encrypt", lambda value: value.encode().hex())
+    monkeypatch.setattr(
+        security, "dpapi_decrypt", lambda value: bytes.fromhex(value).decode()
+    )
     (tmp_path / "mas").mkdir()
     monkeypatch.chdir(tmp_path / "mas")
     monkeypatch.setattr(Config, "data_path", tmp_path / "data")
@@ -54,7 +60,7 @@ async def proxy_runtime(tmp_path, monkeypatch):
     )
     await root.scripts.commit()
     script = root.scripts[sid]
-    for name in ("A", "B"):
+    for name in getattr(request, "param", ("A", "B")):
         uid = config.users.add(
             OkwwUserConfig,
             payload={
@@ -375,3 +381,194 @@ async def test_install_precheck_failure_has_no_account_report(monkeypatch):
     await OkwwExpander(script, config).run()
     assert script.status == "异常" and "脚本路径" in script.log
     notify.assert_not_awaited()
+
+
+def test_worker_import_and_snapshot_recover_handle_minimal_script_config(
+    tmp_path, monkeypatch
+):
+    import importlib
+    from types import SimpleNamespace
+
+    import okww_adapter
+
+    monkeypatch.setattr(Config, "ScriptConfig", None, raising=False)
+    monkeypatch.setattr(Config, "PlanConfig", SimpleNamespace(), raising=False)
+    reloaded = importlib.reload(okww_adapter)
+    assert reloaded.PLUGIN is not None
+
+    monkeypatch.setattr(Config, "data_path", tmp_path / "data")
+    install = tmp_path / "install"
+    (install / "data/apps/ok-ww/working/configs").mkdir(parents=True)
+    snapshot = NativeSnapshot(install)
+    snapshot.recover(install)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("proxy_runtime", [("A",)], indirect=True)
+async def test_okww_single_uses_worker_account_in_child_session(
+    proxy_runtime, monkeypatch
+):
+    from contextlib import asynccontextmanager
+
+    expander, native = proxy_runtime
+    config, script = expander.script_config, expander.script_info
+    config.Game.AccountSwitchMethod = "OKWW_SINGLE"
+    await config.commit()
+    [account] = config.users.values()
+    [user] = script.users.values()
+    # 普通分身派发只在单账号租约中提供配置，不同步托管的用户集合。
+    config.users.data.clear()
+    config.users.order.clear()
+    assert not config.users
+
+    @asynccontextmanager
+    async def account_scope(task_user):
+        assert task_user is user
+        yield account
+
+    expander.account_scope = account_scope
+    group_scope = AsyncMock()
+    expander.account_group_scope = group_scope
+
+    launches = []
+
+    async def upstream(*args, **kwargs):
+        accounts = json.loads((native / "MultiAccountConfig.json").read_text())[
+            "accounts"
+        ]
+        launches.append((kwargs["args"], [entry["account_key"] for entry in accounts]))
+        (native / "MultiAccountResults.json").write_text(
+            json.dumps({"A": {"status": "success"}})
+        )
+        write_success_log(native)
+
+    monkeypatch.setattr(AutoProxy, "start_okww", upstream)
+    await asyncio.wait_for(expander.run(), timeout=25)
+
+    group_scope.assert_not_called()
+    assert expander.error is None
+    assert launches == [(["-t", "MultiAccountConfigTask", "-e"], ["A"])]
+    assert user.status == "完成"
+    assert account.Data.ProxyTimes == 1
+
+
+@pytest.mark.asyncio
+async def test_batch_uses_account_group_scope_in_child_session(
+    proxy_runtime, monkeypatch
+):
+    from contextlib import asynccontextmanager
+
+    expander, native = proxy_runtime
+    config, script = expander.script_config, expander.script_info
+    leased_entries = {str(uid): entry for uid, entry in config.users.items()}
+    # 模拟 child_session 仅通过账号组租约提供用户配置，本地 script_config.users 为空。
+    config.users.data.clear()
+    config.users.order.clear()
+    scope_events = []
+
+    @asynccontextmanager
+    async def fake_account_scope(user):
+        yield leased_entries.get(user.info.user_id)
+
+    @asynccontextmanager
+    async def fake_group_scope(users):
+        scope_events.append(("enter", [u.info.user_id for u in users]))
+        try:
+            yield dict(leased_entries)
+        finally:
+            scope_events.append(("exit",))
+
+    expander.account_scope = fake_account_scope
+    expander.account_group_scope = fake_group_scope
+
+    rounds = []
+
+    async def upstream(*args, **kwargs):
+        accounts = json.loads((native / "MultiAccountConfig.json").read_text())[
+            "accounts"
+        ]
+        rounds.append([account["account_key"] for account in accounts])
+        (native / "MultiAccountResults.json").write_text(
+            json.dumps(
+                {account["account_key"]: {"status": "success"} for account in accounts}
+            )
+        )
+        write_success_log(native)
+
+    monkeypatch.setattr(AutoProxy, "start_okww", upstream)
+    await asyncio.wait_for(expander.run(), timeout=25)
+    assert expander.error is None
+    assert rounds == [["A", "B"]]
+    assert [(user.name, user.status) for user in script.users.values()] == [
+        ("A", "完成"),
+        ("B", "完成"),
+    ]
+    assert expander.group_entries == {}
+    assert [event[0] for event in scope_events] == ["enter", "exit"]
+
+
+@pytest.mark.asyncio
+async def test_batch_resource_failure_records_history_via_session_in_lease(
+    proxy_runtime, monkeypatch
+):
+    from contextlib import asynccontextmanager
+
+    from okww_adapter import expander as expander_module
+
+    expander, _native = proxy_runtime
+    config, script = expander.script_config, expander.script_info
+    leased_entries = {str(uid): entry for uid, entry in config.users.items()}
+    monkeypatch.setattr(OkwwUserConfig, "_ui_visibility", lambda *_args: expander_module.UiVisibility.SHOW)
+    # The lease supplies an already validated account; no device is opened here.
+    for entry in leased_entries.values():
+        monkeypatch.setitem(entry.game.__dict__, "game_id", "leased-game")
+    config.users.data.clear()
+    config.users.order.clear()
+    lease_active = False
+
+    @asynccontextmanager
+    async def fake_account_scope(user):
+        yield leased_entries.get(user.info.user_id)
+
+    @asynccontextmanager
+    async def fake_group_scope(_users):
+        nonlocal lease_active
+        lease_active = True
+        try:
+            yield dict(leased_entries)
+        finally:
+            lease_active = False
+
+    expander.account_scope = fake_account_scope
+    expander.account_group_scope = fake_group_scope
+
+    recorded = []
+
+    async def capture_history(
+        records, *, script, user, log_warning=None, collect_attachments=True
+    ):
+        recorded.append(
+            {
+                "in_lease": lease_active,
+                "user_id": user.info.user_id,
+                "collect_attachments": collect_attachments,
+                "status": records[0].status,
+                "message": records[0].message,
+            }
+        )
+
+    monkeypatch.setattr(expander.history, "save_user_history", capture_history)
+    monkeypatch.setattr(
+        expander_module,
+        "acquire_configured_device",
+        AsyncMock(side_effect=RuntimeError("模拟器连接失败")),
+    )
+
+    await asyncio.wait_for(expander.run(), timeout=25)
+    assert expander.error is None
+    assert len(recorded) == 2
+    assert all(item["in_lease"] for item in recorded)
+    assert all(item["collect_attachments"] is False for item in recorded)
+    assert all(item["status"] == "error" for item in recorded)
+    assert all("模拟器连接失败" in item["message"] for item in recorded)
+    assert all(user.status == "异常" for user in script.users.values())

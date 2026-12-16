@@ -70,7 +70,7 @@ from okww_adapter.tools.wuthering_waves import (
     read_wuthering_waves_launcher_selection,
 )
 
-from .maintenance import GameMaintenanceDetected, find_game_maintenance_text
+from .maintenance import find_game_maintenance_text
 
 if IS_WINDOWS:
     # pyautogui 与 pywin32 仅 Windows 可用（无图形会话导入即失败），随入口的
@@ -1042,30 +1042,6 @@ async def async_start_game_via_launcher(
     update_only: bool = False,
 ) -> int | None:
     """async 版本：在后台线程执行启动器交互，避免阻塞事件循环。"""
-    from auto_mas_core.host.utils_common_process_session import desktop_process_target
-
-    if (desktop := desktop_process_target.get()) is not None:
-        from okww_adapter.desktop_actions import (
-            MAINTENANCE_RETURN_CODE,
-            request_desktop_action,
-        )
-
-        code, pid = await request_desktop_action(
-            desktop,
-            "okww_start_game",
-            {
-                "launcher_path": str(launcher_path),
-                "client_path": str(client_path) if client_path else None,
-                "update_only": update_only,
-            },
-            on_log=on_log,
-        )
-        if code == MAINTENANCE_RETURN_CODE:
-            raise GameMaintenanceDetected(str(pid))
-        if code != 0:
-            raise RuntimeError("桌面分身内的鸣潮启动器操作失败")
-        return int(pid) if pid is not None else None
-
     stop_event = Event()
     worker = asyncio.create_task(
         asyncio.to_thread(

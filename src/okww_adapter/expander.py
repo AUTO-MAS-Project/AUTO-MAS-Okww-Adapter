@@ -8,7 +8,7 @@ from datetime import datetime
 from auto_mas_core import TaskMode, UiVisibility, UserExpander
 from auto_mas_core.devices.task import acquire_configured_device
 from auto_mas_core.host.config import config_manager
-from auto_mas_core.host.core import GameManager, History, Notify, Publisher
+from auto_mas_core.host.core import GameManager, Notify, Publisher
 from auto_mas_core.host.core_notify_report import (
     render_aggregate_push_log,
     render_scatter_push_log,
@@ -206,6 +206,7 @@ class OkwwExpander(UserExpander):
                     else:
                         locked.append((user, entry))
                 else:
+                    self.report_account_admission(bool(locked))
                     yield tuple(locked)
                     return
             message = f"等待OK-WW批次账号「{waiting.info.name}」释放配置锁。"
@@ -221,6 +222,20 @@ class OkwwExpander(UserExpander):
         ):
             await super().dispatch_users(users)
             return
+        self.report_account_admission(False)
+        async with AsyncExitStack() as group_stack:
+            if self.account_group_scope is not None:
+                entries = await group_stack.enter_async_context(
+                    self.account_group_scope(users)
+                )
+                self.group_entries = dict(entries)
+                group_stack.callback(setattr, self, "group_entries", {})
+                users = tuple(user for user in users if user.info.user_id in entries)
+                if not users:
+                    return
+            await self._dispatch_okww_batch(users)
+
+    async def _dispatch_okww_batch(self, users):
         async with self._lock_accounts(users) as locked:
             candidates = []
             keys = set()
@@ -303,15 +318,22 @@ class OkwwExpander(UserExpander):
                                 user, status="异常", reason=str(error)
                             )
                             try:
-                                await History.record(
-                                    HistoryWrite(
-                                        time=datetime.now().astimezone(),
-                                        username=user.info.name,
-                                        script_name=self.script_info.info.name,
-                                        status="error",
-                                        message=f"账号游戏资源准备失败，未进入 OK-WW 批次：{error}",
-                                        logs=self.script_info.current.log + str(error),
-                                    )
+                                await self.history.save_user_history(
+                                    [
+                                        HistoryWrite(
+                                            time=datetime.now().astimezone(),
+                                            username=user.info.name,
+                                            script_name=self.script_info.info.name,
+                                            status="error",
+                                            message=f"账号游戏资源准备失败，未进入 OK-WW 批次：{error}",
+                                            logs=self.script_info.current.log
+                                            + str(error),
+                                        )
+                                    ],
+                                    script=self.script_info,
+                                    user=user,
+                                    log_warning=logger.warning,
+                                    collect_attachments=False,
                                 )
                             except Exception as failure:
                                 logger.warning(f"资源准备失败历史保存失败：{failure}")

@@ -25,10 +25,20 @@ class NativeSnapshot:
 
     def recover(self, root: Path) -> None:
         candidates = [(self.path, self.owner)]
-        for script in Config.ScriptConfig.values():
-            if type(script).__name__ != "OkwwConfig" or not script.Info.RootPath:
+        script_config = getattr(Config, "ScriptConfig", None)
+        scripts = (
+            script_config.values()
+            if script_config is not None and hasattr(script_config, "values")
+            else ()
+        )
+        for script in scripts:
+            if type(script).__name__ != "OkwwConfig":
                 continue
-            if script.Info.RootPath.resolve() == root.resolve():
+            info = getattr(script, "Info", None)
+            root_path = getattr(info, "RootPath", None)
+            if not root_path:
+                continue
+            if root_path.resolve() == root.resolve():
                 candidates.append(
                     (Config.data_path / str(script.uid) / "Temp", str(script.uid))
                 )

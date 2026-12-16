@@ -123,58 +123,11 @@ async def test_desktop_login_maintenance_skips_proxy_without_retry(
     proxy.game_manager = game
     proxy.game_process_path = tmp_path / "Client-Win64-Shipping.exe"
 
-    from collections import deque
-    from unittest.mock import Mock
-
-    from app.task import desktop_session_worker
-    from app.utils.common.process import session
-    from app.utils.windows.desktop_session import launcher, native, process_runner
-
-    frames = deque()
-    fake_pipe = Mock()
-    monkeypatch.setattr(session, "_parent_scope", None)
-    monkeypatch.setattr(native, "set_dpi_awareness", lambda: None)
-    monkeypatch.setattr(desktop_session_worker, "process_session", lambda pid: 7)
-    monkeypatch.setattr(
-        desktop_session_worker, "send", lambda pipe, frame: frames.append(frame)
-    )
-    monkeypatch.setattr(
-        process_runner,
-        "read_chunk",
-        lambda pipe: next(launcher.message_chunks(frames.popleft())),
-    )
-    monkeypatch.setattr(
-        process_runner.win32pipe,
-        "PeekNamedPipe",
-        lambda pipe, size: (b"", len(frames), 0),
-    )
-    monkeypatch.setattr(process_runner, "_wait_worker", lambda worker: None)
-
-    async def launch(target, request, *, on_log, worker_module, on_restart):
-        monkeypatch.setattr(desktop_session_worker, "receive", lambda pipe: request)
-        desktop_session_worker.run_action(fake_pipe)
-        return process_runner.DesktopProcess(
-            frames.popleft()["pid"], fake_pipe, Mock(), on_log, on_restart=on_restart
-        )
-
-    launch_spy = AsyncMock(side_effect=launch)
-    monkeypatch.setattr(process_runner, "_launch", launch_spy)
-    token = session.desktop_process_target.set(
-        session.DesktopProcessTarget(7, tmp_path, tmp_path)
-    )
-
-    try:
-        await proxy.main_task()
-        await proxy._persist_user_run_result()
-    finally:
-        session.desktop_process_target.reset(token)
+    await proxy.main_task()
+    await proxy._persist_user_run_result()
 
     assert user.status == "跳过"
     assert account.Data.LastProxyStatus == "维护中"
     assert len(user.log_record) == 1
     assert "服务器未开放" in proxy.cur_user_log.status
     start.assert_not_awaited()
-    assert [call.args[1]["action"] for call in launch_spy.await_args_list] == [
-        "okww_detect_maintenance",
-        "okww_switch_account",
-    ]
