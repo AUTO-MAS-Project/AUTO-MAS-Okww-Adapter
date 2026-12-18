@@ -510,8 +510,9 @@ async def test_batch_uses_account_group_scope_in_child_session(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("proxy_runtime", [("A", "B", "C")], indirect=True)
 @pytest.mark.parametrize("child_session", [False, True])
+@pytest.mark.parametrize("at_limit", [False, True, "all", "bad-args"])
 async def test_batch_reads_bound_devices_before_grouping(
-    proxy_runtime, monkeypatch, child_session
+    proxy_runtime, monkeypatch, child_session, at_limit
 ):
     from contextlib import asynccontextmanager
 
@@ -521,6 +522,19 @@ async def test_batch_reads_bound_devices_before_grouping(
     config, script = expander.script_config, expander.script_info
     users = tuple(script.users.values())
     entries = {str(uid): entry for uid, entry in config.users.items()}
+    if at_limit:
+        monkeypatch.setattr(TaskItem, "is_queue_task", property(lambda _: True))
+        config.Run.ProxyTimesLimit = 1
+        for user in users if at_limit == "all" else users[:1]:
+            entry = entries[user.info.user_id]
+            entry.Data.LastProxyDate = datetime.now(tz=expander_module.constants.UTC4)
+            entry.Data.ProxyTimes = 1
+            if at_limit == "bad-args":
+                entry.Task.IfCustomArguments = True
+                entry.Task.CustomArguments = "-t DailyTask"
+            await entry.commit()
+        await config.commit()
+
     targets = {
         user.info.user_id: (f"game-{name}", f"device-{name}")
         for user, name in zip(users, ("one", "one", "two"), strict=True)
@@ -533,6 +547,8 @@ async def test_batch_reads_bound_devices_before_grouping(
     active = set()
     enters = []
     cursor = []
+    admission = []
+    monkeypatch.setattr(expander, "report_account_admission", admission.append)
 
     def bind(user_id, game_id, device_id):
         binding = entries[user_id].game.__dict__
@@ -558,6 +574,7 @@ async def test_batch_reads_bound_devices_before_grouping(
         async def game_scope(user):
             user_id = user.info.user_id
             assert not active
+            assert not at_limit or user.name != "A"
             active.add(user_id)
             enters.append(user.name)
             bind(user_id, *targets[user_id])
@@ -601,7 +618,23 @@ async def test_batch_reads_bound_devices_before_grouping(
     await asyncio.wait_for(expander.run(), timeout=25)
 
     assert expander.error is None
-    assert launches == [["A", "B"], ["C"]]
+    assert admission[-1] is True
+    if at_limit == "all":
+        assert not (launches or cursor or enters or active)
+        released.assert_not_awaited()
+        assert all(user.status == "跳过" for user in users)
+        assert all(entry.Data.ProxyTimes == 1 for entry in entries.values())
+        return
+    assert launches == ([["B"], ["C"]] if at_limit else [["A", "B"], ["C"]])
+    assert users[0].status == (
+        "异常" if at_limit == "bad-args" else "跳过" if at_limit else "完成"
+    )
+    if at_limit == "bad-args":
+        assert any(
+            "OK-WW 启动参数错误" in log.status
+            and "MultiAccountConfigTask" in log.status
+            for log in users[0].log_record.values()
+        )
     assert cursor == [("game-one", "device-one"), ("game-two", "device-two")]
     assert [arg.args[0] for arg in released.await_args_list] == [
         "device-one",
@@ -610,7 +643,9 @@ async def test_batch_reads_bound_devices_before_grouping(
     assert all(entry.Data.ProxyTimes == 1 for entry in entries.values())
     assert not active
     if child_session:
-        assert enters == ["A", "B", "C", "A", "C"]
+        assert enters == (
+            ["B", "C", "B", "C"] if at_limit else ["A", "B", "C", "A", "C"]
+        )
         assert not config.users and not expander.group_entries
 
 

@@ -13,7 +13,7 @@ from auto_mas_core.host.utils import io as _utils_io
 
 from . import push_log
 from .AutoProxy import _OKWW_ERROR_PREFIX, AutoProxyTask
-from .tools.arguments import selects_native_batch
+from .tools.arguments import build_custom_arguments, selects_native_batch
 from .tools.batch_config import (
     DAILY_TASK,
     completed_accounts,
@@ -29,6 +29,18 @@ from .tools.config_paths import _okww_mas_config_dir
 
 logger = get_logger("OK-WW 批次")
 _BATCH_FAILURE_LOG = "MultiAccountConfigTask:info_set 状态 执行失败"
+
+
+def batch_run_arguments(config) -> list[str]:
+    if config.Task.IfCustomArguments:
+        arguments = build_custom_arguments(config.Task.CustomArguments)
+        if not selects_native_batch(arguments):
+            raise ValueError(
+                "使用 ok-ww 切号时，请关闭自定义启动参数，"
+                "或仅指定一个任务 -t MultiAccountConfigTask"
+            )
+        return arguments
+    return ["-t", "MultiAccountConfigTask", "-e"]
 
 
 class BatchProxyTask(AutoProxyTask):
@@ -63,15 +75,7 @@ class BatchProxyTask(AutoProxyTask):
         self.attempted_accounts = set()
 
     def _build_run_arguments(self) -> list[str]:
-        if self.cur_user_config.Task.IfCustomArguments:
-            arguments = super()._build_run_arguments()
-            if not selects_native_batch(arguments):
-                raise ValueError(
-                    "使用 ok-ww 切号时，请关闭自定义启动参数，"
-                    "或仅指定一个任务 -t MultiAccountConfigTask"
-                )
-            return arguments
-        return ["-t", "MultiAccountConfigTask", "-e"]
+        return batch_run_arguments(self.cur_user_config)
 
     def snapshot_panels(self, now: datetime) -> dict[str, dict]:
         from .tools.config_fields import runtime_panels

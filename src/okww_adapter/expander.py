@@ -68,6 +68,20 @@ class OkwwExpander(UserExpander):
     def report_for(self, user):
         return self.reports.setdefault(user.uid, AccountReport())
 
+    def daily_limit_skip_reason(self, entry) -> str | None:
+        # 直接运行不中断；旧日期的计数不影响今天的准入。
+        limit = self.script_config.Run.ProxyTimesLimit
+        if (
+            self.task_info.mode == TaskMode.AUTO_PROXY
+            and self.task_info.is_queue_task
+            and limit != 0
+            and entry.Data.LastProxyDate.date()
+            == datetime.now(tz=constants.UTC4).date()
+            and entry.Data.ProxyTimes >= limit
+        ):
+            return "今日代理次数已达上限, 跳过该账号"
+        return None
+
     def can_run_user(self, entry):
         return super().can_run_user(entry) and (
             self.task_info.mode != TaskMode.AUTO_PROXY or entry.Info.RemainedDay != 0
@@ -124,6 +138,10 @@ class OkwwExpander(UserExpander):
             return True
         user = worker.user_info
         status = "跳过" if user.status == "跳过" else "异常"
+        await self._record_account_rejection(user, status=status, reason=reason)
+        return False
+
+    async def _record_account_rejection(self, user, *, status, reason):
         await self.record_user_state(user, status=status, reason=reason)
         await Publisher.send(
             id=str(self.task_info.uid),
@@ -132,7 +150,6 @@ class OkwwExpander(UserExpander):
                 level="warning" if status == "跳过" else "error", message=reason
             ),
         )
-        return False
 
     async def spawn(self, worker):
         if self.task_info.mode == TaskMode.AUTO_PROXY:
@@ -201,7 +218,9 @@ class OkwwExpander(UserExpander):
                     elif not self.can_run_user(entry):
                         remaining.pop(user.info.user_id)
                         await self.record_user_state(
-                            user, status="跳过", reason="账号已禁用或剩余天数不足"
+                            user,
+                            status="跳过",
+                            reason="账号已禁用或剩余天数不足",
                         )
                     else:
                         locked.append((user, entry))
@@ -251,11 +270,26 @@ class OkwwExpander(UserExpander):
             yield
 
     async def _dispatch_okww_batch(self, users):
+        from .BatchProxy import batch_run_arguments
+
         async with self._lock_accounts(users) as locked:
             candidates = []
             keys = set()
             duplicate = False
             for user, config in locked:
+                try:
+                    batch_run_arguments(config)
+                except ValueError as error:
+                    await self._record_account_rejection(
+                        user, status="异常", reason=f"OK-WW 启动参数错误：{error}"
+                    )
+                    continue
+                # 业务跳过不撤销已成立的账号准入，也不应申请设备。
+                if reason := self.daily_limit_skip_reason(config):
+                    await self._record_account_rejection(
+                        user, status="跳过", reason=reason
+                    )
+                    continue
                 worker = self.build_worker(user, config)
                 try:
                     async with self._batch_game_scope(worker):
