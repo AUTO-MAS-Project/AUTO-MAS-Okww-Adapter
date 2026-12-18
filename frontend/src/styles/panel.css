@@ -273,6 +273,11 @@
     white-space: normal;
   }
 
+  .native-checkboxes .ant-checkbox-wrapper > span:last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   /* PlanTable */
   .okww-plan-table .ant-table-tbody > .okww-current-row > .ant-table-cell {
     background-color: var(--ant-color-primary-bg);
