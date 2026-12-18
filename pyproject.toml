@@ -15,9 +15,9 @@ keywords = ["auto-mas-plugin", "auto-mas-id:okww_adapter"]
 dependencies = ["auto-mas-core==5.10.0b2.dev4"]
 
 [project.urls]
-Repository = "https://github.com/AUTO-MAS-Project/AUTO-MAS-Okww-Adapter"
-Changelog = "https://github.com/AUTO-MAS-Project/AUTO-MAS-Okww-Adapter/blob/master/CHANGELOG.md"
-Issues = "https://github.com/AUTO-MAS-Project/AUTO-MAS-Okww-Adapter/issues"
+Repository = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-okww"
+Changelog = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-okww/blob/master/CHANGELOG.md"
+Issues = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-okww/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]

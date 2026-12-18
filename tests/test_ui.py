@@ -1,11 +1,14 @@
 """验证 Okww 原生前端产物挂载与 wheel 分发。"""
 
 import json
+import os
+import re
 import subprocess
 from datetime import datetime, timedelta, timezone
+from email.parser import BytesParser
 from pathlib import Path
 from shutil import copy2, copytree
-from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -40,8 +43,15 @@ UI = PACKAGE / "ui"
 
 PAGES = ("script", "user", "plan")
 LEGACY_ASSETS = (
-    "install.js", "tasks.js", "panel.css", "install.html", "tasks.html", "plan.html",
-    "common.js", "fields.js", "quick.js",
+    "install.js",
+    "tasks.js",
+    "panel.css",
+    "install.html",
+    "tasks.html",
+    "plan.html",
+    "common.js",
+    "fields.js",
+    "quick.js",
 )
 LOCALES = ("zh-CN", "en-US", "ja-JP")
 
@@ -63,7 +73,9 @@ def test_translations():
     for catalog in catalogs:
         assert catalog
         assert all(
-            key.startswith(f"plugins.{NAME}.") and isinstance(value, str) and value.strip()
+            key.startswith(f"plugins.{NAME}.")
+            and isinstance(value, str)
+            and value.strip()
             for key, value in catalog.items()
         )
 
@@ -92,8 +104,12 @@ async def editor(monkeypatch, tmp_path):
     monkeypatch.setitem(config_manager._collections, "PlanConfig", plans)
     monkeypatch.setattr(Config, "plugin_registry", registry)
     monkeypatch.setattr(Plugin, "script_types", {record.uid: OkwwAdapter.decl})
-    monkeypatch.setattr(OkwwConfig, "related_config", {"PlanConfig": plans}, raising=False)
-    monkeypatch.setattr(OkwwUserConfig, "related_config", {"PlanConfig": plans}, raising=False)
+    monkeypatch.setattr(
+        OkwwConfig, "related_config", {"PlanConfig": plans}, raising=False
+    )
+    monkeypatch.setattr(
+        OkwwUserConfig, "related_config", {"PlanConfig": plans}, raising=False
+    )
 
     gate = CallGate()
     monkeypatch.setitem(Plugin._calls, record.uid, gate)
@@ -112,7 +128,9 @@ async def editor(monkeypatch, tmp_path):
 
     script_uid, script = await Config.add_script("Okww")
     _, user = await Config.add_user(str(script_uid))
-    _, plan = await Config.add_plan("OkwwPlanConfig", payload={"Info": {"Name": "Test plan"}})
+    _, plan = await Config.add_plan(
+        "OkwwPlanConfig", payload={"Info": {"Name": "Test plan"}}
+    )
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -136,7 +154,9 @@ async def test_native_okww_panels_served(editor):
     for page, entry in zip(PAGES, (script, user, plan)):
         ctx = config_editor_context(entry)
         assert ctx.blocks is None
-        assert ctx.frontendSurfaces == {page: frontend.surface_mount(name=NAME, page=page)}
+        assert ctx.frontendSurfaces == {
+            page: frontend.surface_mount(name=NAME, page=page)
+        }
 
         js = await client.get(f"{root}/{page}.js")
         css = await client.get(f"{root}/{page}.css")
@@ -179,9 +199,7 @@ async def test_panel_actions(editor, base, tmp_path):
     assert ("import_native" in user_actions) == (base != "native")
 
 
-MUTATION_ROUTES = (
-    ("PUT", "user", "/task-config", {"kind": "daily", "values": {}}),
-)
+MUTATION_ROUTES = (("PUT", "user", "/task-config", {"kind": "daily", "values": {}}),)
 
 ROUTES = (
     ("GET", "script", "/discover", None),
@@ -196,7 +214,11 @@ ROUTES = (
 
 def editor_request(editor, page):
     _, frontend, script, user, plan = editor
-    target = {"script": str(script.uid), "user": f"{script.uid}/{user.uid}", "plan": str(plan.uid)}
+    target = {
+        "script": str(script.uid),
+        "user": f"{script.uid}/{user.uid}",
+        "plan": str(plan.uid),
+    }
     return f"/api/plugin/{NAME}/editor/{page}/{target[page]}", {
         "X-Plugin-Ui-Provider": NAME,
         "X-Plugin-Ui-Page": page,
@@ -221,7 +243,9 @@ async def test_editor_endpoint_authorization(editor, method, page, suffix, body)
 
     uid = {"script": script.uid, "user": user.uid, "plan": plan.uid}[page]
     wrong_target = root.replace(str(uid), str(uuid4()))
-    response = await client.request(method, wrong_target + suffix, headers=headers, json=body)
+    response = await client.request(
+        method, wrong_target + suffix, headers=headers, json=body
+    )
     assert response.status_code == 404
 
 
@@ -234,7 +258,9 @@ async def test_editor_mutations_reject_locked_targets(editor, locked_target):
     ticket = await target.lock_s()
     try:
         for method, _, suffix, body in MUTATION_ROUTES:
-            response = await client.request(method, root + suffix, headers=headers, json=body)
+            response = await client.request(
+                method, root + suffix, headers=headers, json=body
+            )
             assert response.status_code == 409
     finally:
         await target.unlock(ticket)
@@ -245,7 +271,10 @@ async def test_editor_user_ownership_and_plans(editor):
     client, _, _, user, plan = editor
     wrong_script, _ = await Config.add_script("Okww")
     root, headers = editor_request(editor, "user")
-    response = await client.get(f"/api/plugin/{NAME}/editor/user/{wrong_script}/{user.uid}/plans", headers=headers)
+    response = await client.get(
+        f"/api/plugin/{NAME}/editor/user/{wrong_script}/{user.uid}/plans",
+        headers=headers,
+    )
     assert response.status_code == 404
 
     foreign = Config.PlanConfig.add(UniversalPlanConfig)
@@ -254,7 +283,9 @@ async def test_editor_user_ownership_and_plans(editor):
     assert response.status_code == 200
     assert response.json() == [{"value": str(plan.uid), "label": "Test plan"}]
     _, plan_headers = editor_request(editor, "plan")
-    response = await client.get(f"/api/plugin/{NAME}/editor/plan/{foreign}/current-slot", headers=plan_headers)
+    response = await client.get(
+        f"/api/plugin/{NAME}/editor/plan/{foreign}/current-slot", headers=plan_headers
+    )
     assert response.status_code == 404
 
 
@@ -276,7 +307,9 @@ async def test_current_slot_at_beijing_reset(editor, monkeypatch, mode):
 
     monkeypatch.setattr(panel_api, "datetime", Clock)
     for minute, day, weekday in ((59, 6, "Sunday"), (0, 7, "Monday")):
-        Clock.instant = datetime(2026, 12, 7, 3 if minute else 4, minute, tzinfo=timezone(timedelta(hours=8)))
+        Clock.instant = datetime(
+            2026, 12, 7, 3 if minute else 4, minute, tzinfo=timezone(timedelta(hours=8))
+        )
         expected = {
             "ALL": "ALL",
             "Weekly": weekday,
@@ -298,19 +331,34 @@ async def test_specialized_editor_reads_and_writes(editor, monkeypatch):
     root, headers = editor_request(editor, "user")
     response = await client.get(root + "/task-config?kind=monthly", headers=headers)
     assert response.status_code == 200
-    assert any(field["name"] == "Monthly Card Time" for field in response.json()["fields"])
-    response = await client.put(root + "/task-config", headers=headers, json={"kind": "monthly", "values": {"Monthly Card Time": 18}})
+    assert any(
+        field["name"] == "Monthly Card Time" for field in response.json()["fields"]
+    )
+    response = await client.put(
+        root + "/task-config",
+        headers=headers,
+        json={"kind": "monthly", "values": {"Monthly Card Time": 18}},
+    )
     assert response.status_code == 200
     response = await client.get(root + "/task-config?kind=monthly", headers=headers)
     assert response.json()["values"]["Monthly Card Time"] == 18
-    response = await client.post(root + "/startup-arguments", headers=headers, json={"custom": True, "arguments": '-t "DailyTask"'})
+    response = await client.post(
+        root + "/startup-arguments",
+        headers=headers,
+        json={"custom": True, "arguments": '-t "DailyTask"'},
+    )
     assert response.json()["arguments"] == ["-t", "DailyTask"]
 
     root, headers = editor_request(editor, "plan")
     response = await client.get(root + "/configs?day=Monday", headers=headers)
     assert response.status_code == 200
     assert {item["kind"] for item in response.json()["data"]} == {
-        "daily", "echo", "nightmare", "combat", "character", "monthly",
+        "daily",
+        "echo",
+        "nightmare",
+        "combat",
+        "character",
+        "monthly",
     }
     response = await client.get(root + "/configs?day=invalid", headers=headers)
     assert response.status_code == 422
@@ -418,11 +466,37 @@ async def test_startup_argument_preview_uses_installed_task_and_preserves_quotin
         assert rejected["arguments"] == []
 
 
-def test_wheel_contains_ui_assets(monkeypatch):
-    from setuptools.build_meta import build_wheel
+def _check_market_metadata(archive):
+    [path] = [p for p in archive.namelist() if p.endswith(".dist-info/METADATA")]
+    info = BytesParser().parsebytes(archive.read(path))
+    for item in info.get_all("Project-URL", []):
+        _, url = item.split(",", 1)
+        parsed = urlsplit(url.strip())
+        assert parsed.scheme in {"https", "http"} and parsed.netloc
+    body = info.get_payload(decode=True).decode("utf-8")
+    match = re.match(r"^\s*<!--\s*auto-mas:i18n\s+(.*?)\s*-->", body, re.DOTALL)
+    assert match, "wheel 缺少插件市场多语言展示声明"
+    display = json.loads(match[1])
+    for locale in ("zh_CN", "en", "ja"):
+        for field in ("display_name_i18n", "description_i18n"):
+            value = display[field].get(locale)
+            assert isinstance(value, str) and value.strip(), (field, locale)
+        tags = display["tags_i18n"].get(locale)
+        assert (
+            isinstance(tags, list)
+            and tags
+            and all(isinstance(tag, str) and tag.strip() for tag in tags)
+        ), locale
 
-    with TemporaryDirectory() as directory:
-        root = Path(directory)
+
+def test_wheel_contains_ui_assets(monkeypatch, tmp_path):
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        [wheel] = (SOURCE / "dist").glob("*.whl")
+        assert not PACKAGE.is_relative_to(SOURCE / "src")
+    else:
+        from setuptools.build_meta import build_wheel
+
+        root = tmp_path
         sources = root / "sources"
         sources.mkdir()
         for filename in ("pyproject.toml", "README.md", "LICENSE", "CHANGELOG.md"):
@@ -431,12 +505,13 @@ def test_wheel_contains_ui_assets(monkeypatch):
         with monkeypatch.context() as patch:
             patch.chdir(sources)
             wheel = root / build_wheel(str(root))
-        with ZipFile(wheel) as archive:
-            names = set(archive.namelist())
-            assert {f"{NAME}/ui/manifest.json"} | {
-                f"{NAME}/ui/{page}.{extension}"
-                for page in PAGES
-                for extension in ("js", "css")
-            } | {f"{NAME}/i18n/{locale}.json" for locale in LOCALES} <= names
-            for removed in LEGACY_ASSETS:
-                assert f"{NAME}/ui/{removed}" not in names
+    with ZipFile(wheel) as archive:
+        _check_market_metadata(archive)
+        names = set(archive.namelist())
+        assert {f"{NAME}/ui/manifest.json"} | {
+            f"{NAME}/ui/{page}.{extension}"
+            for page in PAGES
+            for extension in ("js", "css")
+        } | {f"{NAME}/i18n/{locale}.json" for locale in LOCALES} <= names
+        for removed in LEGACY_ASSETS:
+            assert f"{NAME}/ui/{removed}" not in names
