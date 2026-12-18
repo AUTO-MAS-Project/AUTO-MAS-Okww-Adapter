@@ -508,6 +508,148 @@ async def test_batch_uses_account_group_scope_in_child_session(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("proxy_runtime", [("A", "B", "C")], indirect=True)
+@pytest.mark.parametrize("child_session", [False, True])
+@pytest.mark.parametrize("at_limit", [False, True, "all", "bad-args"])
+async def test_batch_reads_bound_devices_before_grouping(
+    proxy_runtime, monkeypatch, child_session, at_limit
+):
+    from contextlib import asynccontextmanager
+
+    from okww_adapter import expander as expander_module
+
+    expander, native = proxy_runtime
+    config, script = expander.script_config, expander.script_info
+    users = tuple(script.users.values())
+    entries = {str(uid): entry for uid, entry in config.users.items()}
+    if at_limit:
+        monkeypatch.setattr(TaskItem, "is_queue_task", property(lambda _: True))
+        config.Run.ProxyTimesLimit = 1
+        for user in users if at_limit == "all" else users[:1]:
+            entry = entries[user.info.user_id]
+            entry.Data.LastProxyDate = datetime.now(tz=expander_module.constants.UTC4)
+            entry.Data.ProxyTimes = 1
+            if at_limit == "bad-args":
+                entry.Task.IfCustomArguments = True
+                entry.Task.CustomArguments = "-t DailyTask"
+            await entry.commit()
+        await config.commit()
+
+    targets = {
+        user.info.user_id: (f"game-{name}", f"device-{name}")
+        for user, name in zip(users, ("one", "one", "two"), strict=True)
+    }
+    monkeypatch.setattr(
+        OkwwUserConfig,
+        "_ui_visibility",
+        lambda *_args: expander_module.UiVisibility.SHOW,
+    )
+    active = set()
+    enters = []
+    cursor = []
+    admission = []
+    monkeypatch.setattr(expander, "report_account_admission", admission.append)
+
+    def bind(user_id, game_id, device_id):
+        binding = entries[user_id].game.__dict__
+        binding.update(game_id=game_id, device_id=device_id)
+
+    if child_session:
+        # 在装配账号的独立客户端前，子执行器里的绑定尚不能用于分组。
+        config.users.data.clear()
+        config.users.order.clear()
+        for user_id in entries:
+            bind(user_id, "-", "-")
+
+        @asynccontextmanager
+        async def group_scope(_users):
+            yield entries
+            assert not active
+
+        @asynccontextmanager
+        async def account_scope(user):
+            yield entries[user.info.user_id]
+
+        @asynccontextmanager
+        async def game_scope(user):
+            user_id = user.info.user_id
+            assert not active
+            assert not at_limit or user.name != "A"
+            active.add(user_id)
+            enters.append(user.name)
+            bind(user_id, *targets[user_id])
+            try:
+                yield
+            finally:
+                active.remove(user_id)
+
+        expander.account_group_scope = group_scope
+        expander.account_scope = account_scope
+        expander.account_game_scope = game_scope
+    else:
+        for user_id, target in targets.items():
+            bind(user_id, *target)
+
+    async def acquire(entry, **_kwargs):
+        user_id = str(entry.uid)
+        if child_session:
+            assert active == {user_id}
+        binding = entry.game
+        cursor.append((binding.game_id, binding.device_id))
+        return binding.device_id, object()
+
+    released = AsyncMock()
+    monkeypatch.setattr(expander_module, "acquire_configured_device", acquire)
+    monkeypatch.setattr(expander_module.GameManager, "unsubscribe", released)
+    launches = []
+
+    async def upstream(*args, **kwargs):
+        if child_session:
+            assert active
+        payload = json.loads((native / "MultiAccountConfig.json").read_text())
+        accounts = [item["account_key"] for item in payload["accounts"]]
+        launches.append(accounts)
+        (native / "MultiAccountResults.json").write_text(
+            json.dumps({key: {"status": "success"} for key in accounts})
+        )
+        write_success_log(native)
+
+    monkeypatch.setattr(AutoProxy, "start_okww", upstream)
+    await asyncio.wait_for(expander.run(), timeout=25)
+
+    assert expander.error is None
+    assert admission[-1] is True
+    if at_limit == "all":
+        assert not (launches or cursor or enters or active)
+        released.assert_not_awaited()
+        assert all(user.status == "跳过" for user in users)
+        assert all(entry.Data.ProxyTimes == 1 for entry in entries.values())
+        return
+    assert launches == ([["B"], ["C"]] if at_limit else [["A", "B"], ["C"]])
+    assert users[0].status == (
+        "异常" if at_limit == "bad-args" else "跳过" if at_limit else "完成"
+    )
+    if at_limit == "bad-args":
+        assert any(
+            "OK-WW 启动参数错误" in log.status
+            and "MultiAccountConfigTask" in log.status
+            for log in users[0].log_record.values()
+        )
+    assert cursor == [("game-one", "device-one"), ("game-two", "device-two")]
+    assert [arg.args[0] for arg in released.await_args_list] == [
+        "device-one",
+        "device-two",
+    ]
+    assert all(entry.Data.ProxyTimes == 1 for entry in entries.values())
+    assert not active
+    if child_session:
+        assert enters == (
+            ["B", "C", "B", "C"] if at_limit else ["A", "B", "C", "A", "C"]
+        )
+        assert not config.users and not expander.group_entries
+
+
+@pytest.mark.asyncio
 async def test_batch_resource_failure_records_history_via_session_in_lease(
     proxy_runtime, monkeypatch
 ):

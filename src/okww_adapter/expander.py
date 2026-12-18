@@ -68,6 +68,20 @@ class OkwwExpander(UserExpander):
     def report_for(self, user):
         return self.reports.setdefault(user.uid, AccountReport())
 
+    def daily_limit_skip_reason(self, entry) -> str | None:
+        # 直接运行不中断；旧日期的计数不影响今天的准入。
+        limit = self.script_config.Run.ProxyTimesLimit
+        if (
+            self.task_info.mode == TaskMode.AUTO_PROXY
+            and self.task_info.is_queue_task
+            and limit != 0
+            and entry.Data.LastProxyDate.date()
+            == datetime.now(tz=constants.UTC4).date()
+            and entry.Data.ProxyTimes >= limit
+        ):
+            return "今日代理次数已达上限, 跳过该账号"
+        return None
+
     def can_run_user(self, entry):
         return super().can_run_user(entry) and (
             self.task_info.mode != TaskMode.AUTO_PROXY or entry.Info.RemainedDay != 0
@@ -124,6 +138,10 @@ class OkwwExpander(UserExpander):
             return True
         user = worker.user_info
         status = "跳过" if user.status == "跳过" else "异常"
+        await self._record_account_rejection(user, status=status, reason=reason)
+        return False
+
+    async def _record_account_rejection(self, user, *, status, reason):
         await self.record_user_state(user, status=status, reason=reason)
         await Publisher.send(
             id=str(self.task_info.uid),
@@ -132,7 +150,6 @@ class OkwwExpander(UserExpander):
                 level="warning" if status == "跳过" else "error", message=reason
             ),
         )
-        return False
 
     async def spawn(self, worker):
         if self.task_info.mode == TaskMode.AUTO_PROXY:
@@ -201,7 +218,9 @@ class OkwwExpander(UserExpander):
                     elif not self.can_run_user(entry):
                         remaining.pop(user.info.user_id)
                         await self.record_user_state(
-                            user, status="跳过", reason="账号已禁用或剩余天数不足"
+                            user,
+                            status="跳过",
+                            reason="账号已禁用或剩余天数不足",
                         )
                     else:
                         locked.append((user, entry))
@@ -235,19 +254,51 @@ class OkwwExpander(UserExpander):
                     return
             await self._dispatch_okww_batch(users)
 
+    @asynccontextmanager
+    async def _batch_game_scope(self, worker):
+        config = worker.user_config
+        if (
+            self.account_game_scope is not None
+            and config._ui_visibility("game", "game_id") != UiVisibility.HIDE
+            and config.game.game_id != "@parent"
+        ):
+            # 分身只加载托管设备。独立目标由已有账号租约按号装配，
+            # 不能在 RPC 装配前拿回落的绑定或客户端路径分组。
+            async with self.account_game_scope(worker.user_info):
+                yield
+        else:
+            yield
+
     async def _dispatch_okww_batch(self, users):
+        from .BatchProxy import batch_run_arguments
+
         async with self._lock_accounts(users) as locked:
             candidates = []
             keys = set()
             duplicate = False
             for user, config in locked:
+                try:
+                    batch_run_arguments(config)
+                except ValueError as error:
+                    await self._record_account_rejection(
+                        user, status="异常", reason=f"OK-WW 启动参数错误：{error}"
+                    )
+                    continue
+                # 业务跳过不撤销已成立的账号准入，也不应申请设备。
+                if reason := self.daily_limit_skip_reason(config):
+                    await self._record_account_rejection(
+                        user, status="跳过", reason=reason
+                    )
+                    continue
                 worker = self.build_worker(user, config)
                 try:
-                    if await self.account_ready(worker):
+                    async with self._batch_game_scope(worker):
+                        if not await self.account_ready(worker):
+                            continue
                         key = normalize_account_key(config.Info.Id)
-                        duplicate |= key in keys
-                        keys.add(key)
-                        candidates.append(worker)
+                    duplicate |= key in keys
+                    keys.add(key)
+                    candidates.append(worker)
                 except (ValueError, OSError, RuntimeError) as error:
                     await self.record_user_state(user, status="异常", reason=str(error))
             if duplicate:
@@ -267,6 +318,7 @@ class OkwwExpander(UserExpander):
                 group_key = None
                 participants = []
                 snapshots = {}
+                configs = {}
                 while index < len(candidates):
                     candidate = candidates[index]
                     try:
@@ -284,13 +336,17 @@ class OkwwExpander(UserExpander):
                     elif key != group_key:
                         break
                     participants.append(candidate.user_info)
-                    snapshots[candidate.user_info.info.user_id] = panels
+                    user_id = candidate.user_info.info.user_id
+                    snapshots[user_id] = panels
+                    configs[user_id] = candidate.user_config
                     index += 1
                 if first is None:
                     continue
                 first.participants = participants
                 first.panel_snapshots = snapshots
+                first.participant_configs = configs
                 ticket = None
+                game_scope = AsyncExitStack()
                 try:
                     try:
                         if (
@@ -301,6 +357,10 @@ class OkwwExpander(UserExpander):
                         elif first.user_config.game.game_id == "@parent":
                             device = self.device
                         else:
+                            # 预检只短暂取票；正式执行为批次领跑账号重新取得票据。
+                            await game_scope.enter_async_context(
+                                self._batch_game_scope(first)
+                            )
                             ticket, device = await acquire_configured_device(
                                 first.user_config,
                                 subscriber_id=self.task_info.uid,
@@ -340,10 +400,15 @@ class OkwwExpander(UserExpander):
                         continue
                     await self._run_proxy(first)
                 finally:
-                    if ticket is not None:
-                        await wait_until_settled(
-                            asyncio.create_task(GameManager.unsubscribe(ticket))
-                        )
+
+                    async def release_game():
+                        try:
+                            if ticket is not None:
+                                await GameManager.unsubscribe(ticket)
+                        finally:
+                            await game_scope.aclose()
+
+                    await wait_until_settled(asyncio.create_task(release_game()))
 
     async def finish(self):
         try:

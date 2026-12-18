@@ -270,21 +270,9 @@ class AutoProxyTask(OkwwProxyWorker):
             self._build_run_arguments()
         except ValueError as error:
             return f"OK-WW 启动参数错误：{error}"
-        # 启动检查早于每日重置，旧日期的次数不参与今日上限判断。
-        curdate = datetime.now(tz=_utils_constants.UTC4).strftime("%Y-%m-%d")
-        proxy_times = (
-            self.cur_user_config.Data.ProxyTimes
-            if self.cur_user_config.Data.LastProxyDate.strftime("%Y-%m-%d") == curdate
-            else 0
-        )
-        # 单独运行脚本是用户主动指定的一次性运行，不受单日代理次数上限约束
-        if (
-            self.task_info.is_queue_task
-            and self.script_config.Run.ProxyTimesLimit != 0
-            and proxy_times >= self.script_config.Run.ProxyTimesLimit
-        ):
+        if reason := self.expander.daily_limit_skip_reason(self.cur_user_config):
             await self.cur_user_item.set_state(status="跳过")
-            return "今日代理次数已达上限, 跳过该账号"
+            return reason
         if self.cur_user_config.Info.RemainedDay == 0:
             await self.cur_user_item.set_state(status="跳过")
             return "账号剩余天数为 0, 跳过该账号"
