@@ -508,6 +508,113 @@ async def test_batch_uses_account_group_scope_in_child_session(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("proxy_runtime", [("A", "B", "C")], indirect=True)
+@pytest.mark.parametrize("child_session", [False, True])
+async def test_batch_reads_bound_devices_before_grouping(
+    proxy_runtime, monkeypatch, child_session
+):
+    from contextlib import asynccontextmanager
+
+    from okww_adapter import expander as expander_module
+
+    expander, native = proxy_runtime
+    config, script = expander.script_config, expander.script_info
+    users = tuple(script.users.values())
+    entries = {str(uid): entry for uid, entry in config.users.items()}
+    targets = {
+        user.info.user_id: (f"game-{name}", f"device-{name}")
+        for user, name in zip(users, ("one", "one", "two"), strict=True)
+    }
+    monkeypatch.setattr(
+        OkwwUserConfig,
+        "_ui_visibility",
+        lambda *_args: expander_module.UiVisibility.SHOW,
+    )
+    active = set()
+    enters = []
+    cursor = []
+
+    def bind(user_id, game_id, device_id):
+        binding = entries[user_id].game.__dict__
+        binding.update(game_id=game_id, device_id=device_id)
+
+    if child_session:
+        # 在装配账号的独立客户端前，子执行器里的绑定尚不能用于分组。
+        config.users.data.clear()
+        config.users.order.clear()
+        for user_id in entries:
+            bind(user_id, "-", "-")
+
+        @asynccontextmanager
+        async def group_scope(_users):
+            yield entries
+            assert not active
+
+        @asynccontextmanager
+        async def account_scope(user):
+            yield entries[user.info.user_id]
+
+        @asynccontextmanager
+        async def game_scope(user):
+            user_id = user.info.user_id
+            assert not active
+            active.add(user_id)
+            enters.append(user.name)
+            bind(user_id, *targets[user_id])
+            try:
+                yield
+            finally:
+                active.remove(user_id)
+
+        expander.account_group_scope = group_scope
+        expander.account_scope = account_scope
+        expander.account_game_scope = game_scope
+    else:
+        for user_id, target in targets.items():
+            bind(user_id, *target)
+
+    async def acquire(entry, **_kwargs):
+        user_id = str(entry.uid)
+        if child_session:
+            assert active == {user_id}
+        binding = entry.game
+        cursor.append((binding.game_id, binding.device_id))
+        return binding.device_id, object()
+
+    released = AsyncMock()
+    monkeypatch.setattr(expander_module, "acquire_configured_device", acquire)
+    monkeypatch.setattr(expander_module.GameManager, "unsubscribe", released)
+    launches = []
+
+    async def upstream(*args, **kwargs):
+        if child_session:
+            assert active
+        payload = json.loads((native / "MultiAccountConfig.json").read_text())
+        accounts = [item["account_key"] for item in payload["accounts"]]
+        launches.append(accounts)
+        (native / "MultiAccountResults.json").write_text(
+            json.dumps({key: {"status": "success"} for key in accounts})
+        )
+        write_success_log(native)
+
+    monkeypatch.setattr(AutoProxy, "start_okww", upstream)
+    await asyncio.wait_for(expander.run(), timeout=25)
+
+    assert expander.error is None
+    assert launches == [["A", "B"], ["C"]]
+    assert cursor == [("game-one", "device-one"), ("game-two", "device-two")]
+    assert [arg.args[0] for arg in released.await_args_list] == [
+        "device-one",
+        "device-two",
+    ]
+    assert all(entry.Data.ProxyTimes == 1 for entry in entries.values())
+    assert not active
+    if child_session:
+        assert enters == ["A", "B", "C", "A", "C"]
+        assert not config.users and not expander.group_entries
+
+
+@pytest.mark.asyncio
 async def test_batch_resource_failure_records_history_via_session_in_lease(
     proxy_runtime, monkeypatch
 ):
