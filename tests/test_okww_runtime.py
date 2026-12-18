@@ -518,7 +518,11 @@ async def test_batch_resource_failure_records_history_via_session_in_lease(
     expander, _native = proxy_runtime
     config, script = expander.script_config, expander.script_info
     leased_entries = {str(uid): entry for uid, entry in config.users.items()}
-    monkeypatch.setattr(OkwwUserConfig, "_ui_visibility", lambda *_args: expander_module.UiVisibility.SHOW)
+    monkeypatch.setattr(
+        OkwwUserConfig,
+        "_ui_visibility",
+        lambda *_args: expander_module.UiVisibility.SHOW,
+    )
     # The lease supplies an already validated account; no device is opened here.
     for entry in leased_entries.values():
         monkeypatch.setitem(entry.game.__dict__, "game_id", "leased-game")
