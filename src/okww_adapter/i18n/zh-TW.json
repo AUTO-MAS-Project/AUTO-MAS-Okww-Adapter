@@ -338,5 +338,7 @@
   "plugins.okww_adapter.panel.retrySave": "重試儲存",
   "plugins.okww_adapter.panel.saveFailed": "設定儲存失敗",
   "plugins.okww_adapter.panel.scriptName": "託管名稱",
-  "plugins.okww_adapter.panel.timeout": "代理超時限制（分鐘）"
+  "plugins.okww_adapter.panel.timeout": "代理超時限制（分鐘）",
+  "plugins.okww_adapter.script.config.Run.failure_replay_enabled.label": "OBS 失敗重播",
+  "plugins.okww_adapter.script.config.Run.failure_replay_enabled.tip": "僅在此託管的帳號最終失敗時儲存重播。請先在工具箱中設定並啟用「OBS 失敗重播」。"
 }

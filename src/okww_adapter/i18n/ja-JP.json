@@ -338,5 +338,7 @@
   "plugins.okww_adapter.panel.retrySave": "保存を再試行",
   "plugins.okww_adapter.panel.saveFailed": "設定を保存できませんでした",
   "plugins.okww_adapter.panel.scriptName": "マネージドスクリプト名",
-  "plugins.okww_adapter.panel.timeout": "代行のタイムアウト（分）"
+  "plugins.okww_adapter.panel.timeout": "代行のタイムアウト（分）",
+  "plugins.okww_adapter.script.config.Run.failure_replay_enabled.label": "OBS 失敗時のリプレイ",
+  "plugins.okww_adapter.script.config.Run.failure_replay_enabled.tip": "この設定のアカウントで最終的に失敗した場合のみリプレイを保存します。先にツールボックスで OBS リプレイを設定し、有効にしてください。"
 }

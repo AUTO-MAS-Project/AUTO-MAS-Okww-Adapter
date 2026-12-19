@@ -338,5 +338,7 @@
   "plugins.okww_adapter.panel.retrySave": "重试保存",
   "plugins.okww_adapter.panel.saveFailed": "配置保存失败",
   "plugins.okww_adapter.panel.scriptName": "托管名称",
-  "plugins.okww_adapter.panel.timeout": "代理超时限制（分钟）"
+  "plugins.okww_adapter.panel.timeout": "代理超时限制（分钟）",
+  "plugins.okww_adapter.script.config.Run.failure_replay_enabled.label": "OBS 失败回放",
+  "plugins.okww_adapter.script.config.Run.failure_replay_enabled.tip": "仅在本托管的账号最终失败时保存回放。需在工具箱中配置并启用「OBS 失败回放」。"
 }

@@ -121,6 +121,12 @@ async function choose() {
   modal.value = false
   await save('Info', 'RootPath', picked)
 }
+
+const replayHint = computed(() =>
+  panel.groups.value.find(group => group.name === 'Run')?.hints.find(
+    hint => hint.field === 'failure_replay_enabled'
+  )
+)
 </script>
 
 <template>
@@ -238,6 +244,14 @@ async function choose() {
               @update:model-value="stage('Run', field, $event ?? null)" @save="$event != null && save('Run', field, $event)" />
           </a-col>
         </a-row>
+        <SwitchTile
+          v-if="replayHint"
+          :checked="value('Run', 'failure_replay_enabled') === true"
+          :title="panel.t('script.config.Run.failure_replay_enabled.label')"
+          :description="panel.t('script.config.Run.failure_replay_enabled.tip')"
+          :disabled="disabled || !replayHint.editable"
+          @change="save('Run', 'failure_replay_enabled', $event)"
+        />
       </a-form>
     </SectionCard>
 

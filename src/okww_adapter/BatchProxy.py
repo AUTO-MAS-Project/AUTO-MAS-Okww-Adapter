@@ -335,6 +335,13 @@ class BatchProxyTask(AutoProxyTask):
                         (entry.log_type, entry.text, entry.timestamp)
                     )
 
+    _batch = True
+
+    def _replay_owner(self):
+        # 已完成或未轮到的账号不领回放。多人失败时没有唯一归属。
+        failed = self.attempted_accounts - self.succeeded
+        return self.account_users[next(iter(failed))] if len(failed) == 1 else None
+
     async def finish(self):
         # 原始参与名单贯穿全部补跑；成功账号只在最终收尾计数一次。
         maintenance_skipped = self.user_state(self.cur_user_item).maintenance_skipped
@@ -342,7 +349,8 @@ class BatchProxyTask(AutoProxyTask):
             with suppress(Exception):
                 await self.log_monitor.stop()
         try:
-            await self._confirm_stopped()
+            async with self._replay_before_stop():
+                await self._confirm_stopped()
         except script_install.InstallUnsafeError as error:
             # 只用已观察的结论结算任务树，此时结果文件仍可能被旧进程写入。
             for user in self.participants:

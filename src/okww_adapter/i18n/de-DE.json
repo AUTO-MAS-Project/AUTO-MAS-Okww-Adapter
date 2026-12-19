@@ -338,5 +338,7 @@
   "plugins.okww_adapter.panel.retrySave": "Speichern wiederholen",
   "plugins.okww_adapter.panel.saveFailed": "Konfiguration konnte nicht gespeichert werden",
   "plugins.okww_adapter.panel.scriptName": "Verwalteter Skriptname",
-  "plugins.okww_adapter.panel.timeout": "Auslaufzeit (Minuten)"
+  "plugins.okww_adapter.panel.timeout": "Auslaufzeit (Minuten)",
+  "plugins.okww_adapter.script.config.Run.failure_replay_enabled.label": "OBS-Wiederholung bei Fehlern",
+  "plugins.okww_adapter.script.config.Run.failure_replay_enabled.tip": "Speichert für diese Konfiguration nur beim endgültigen Fehlschlag eines Kontos ein Replay. Zuerst das OBS-Plugin in der Werkzeugkiste einrichten und aktivieren."
 }

@@ -8,6 +8,7 @@ from uuid import UUID
 
 from auto_mas_core import (
     Config,
+    Plugin,
     ScriptEntry,
     TagItem,
     TaskMode,
@@ -476,7 +477,20 @@ class OkwwConfig(ScriptEntry):
             default_factory=lambda: 3, description="单次任务重试次数"
         )
 
+        failure_replay_enabled: Annotated[bool, ui(span=8)] = Field(
+            default=False, description="OBS 失败回放"
+        )
+
     Run: RunFields = Field(default_factory=RunFields)
+
+    @ui_visibility("Run.failure_replay_enabled")
+    def _failure_replay_visibility(self) -> UiVisibility:
+        return (
+            UiVisibility.SHOW
+            if Plugin.services.get("obs.save_replay") is not None
+            else UiVisibility.HIDE
+        )
+
     users: ConfigCollection[OkwwUserConfig] = collection(OkwwUserConfig)
 
     class Metadata(ScriptEntry.Info):

@@ -69,6 +69,7 @@ from auto_mas_core.host.utils import io as _utils_io
 from okww_adapter.tools import wuthering_waves as _service_wuthering_waves
 
 from . import push_log as _push_log
+from .history import FailureReplay, save_batch_history, save_history
 from .proxy_worker import OkwwProxyWorker
 from .tools.account_switch import async_switch_account
 from .tools.arguments import build_custom_arguments
@@ -222,7 +223,7 @@ class AutoProxyTask(OkwwProxyWorker):
     def __init__(self, expander, user, config, *, device=None):
         super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
-        self.history = expander.history
+        self._replay = FailureReplay()
         self.game_manager = (
             ClientProcess(device=device) if self.script_config.Game.Enabled else None
         )
@@ -823,6 +824,7 @@ class AutoProxyTask(OkwwProxyWorker):
         # while 而非 for：游戏更新成功时 run_limit 会在轮次内延长（至少再跑一轮）
         while attempt < run_limit and not self.run_complete:
             attempt += 1
+            self._replay.started = False
             self._latest_timestamp = None
             self._last_progress = time.monotonic()
             begin_attempt(self, attempt)
@@ -939,6 +941,7 @@ class AutoProxyTask(OkwwProxyWorker):
             try:
                 with operation(self, "start_script"):
                     await self._start_okww_with_current_arguments()
+                    self._replay.started = True
             except NativeSwitchUnsupportedError:
                 self.native_switch_unsupported = True
                 await self.cur_user_log.set_state(
@@ -1035,7 +1038,12 @@ class AutoProxyTask(OkwwProxyWorker):
             await self.script_info.set_log(
                 f"{self.cur_user_log.status}\n正在中止相关程序"
             )
-            await self._confirm_stopped()
+            async with self._replay_before_stop(
+                final=attempt >= run_limit
+                or self.cur_user_log.status
+                == f"{_OKWW_ERROR_PREFIX}{_OKWW_4C_CONFIG_ERROR}"
+            ):
+                await self._confirm_stopped()
             try:
                 await Notify.send_notice(
                     LocalNotice(
@@ -1136,21 +1144,32 @@ class AutoProxyTask(OkwwProxyWorker):
             if signal_completion:
                 self.wait_event.set()
 
-    async def finish(self):
-        self.history.begin_user_history_capture(
-            self.script_info,
-            self.cur_user_item,
-            failed=bool(self.cur_user_item.log_record)
-            and not self.run_complete
-            and not self.user_state(self.cur_user_item).maintenance_skipped
-            and not self.cancelled,
+    _batch = False
+
+    def _replay_owner(self):
+        return self.cur_user_item
+
+    def _replay_before_stop(self, *, final: bool = True):
+        return self._replay.before_stop(
+            failed=final
+            and self._replay.started
+            and not (
+                self.run_complete
+                or self.user_state(self.cur_user_item).maintenance_skipped
+            )
+            and not self.cancelled
+            and self.script_config.Run.failure_replay_enabled,
+            owner=self._replay_owner(),
         )
+
+    async def finish(self):
 
         # 结束时先清理进程与监控；任务结束后始终关闭游戏（由 Game.Enabled 总开关控制）
         if self.log_monitor is not None:
             with suppress(Exception):
                 await self.log_monitor.stop()
-        await self._confirm_stopped()
+        async with self._replay_before_stop():
+            await self._confirm_stopped()
 
         # box 归并并交付节点后进入后续收尾。
         await self._close_log_details()
@@ -1197,12 +1216,14 @@ class AutoProxyTask(OkwwProxyWorker):
             )
 
         if history_records:
-            await self.history.save_user_history(
-                history_records,
-                script=self.script_info,
-                user=self.cur_user_item,
-                log_warning=logger.opt(exception=True).warning,
-            )
+            if not self.cancelled and self._replay.owner is self.cur_user_item:
+                self._replay.attach(history_records)
+            if self._batch:
+                await save_batch_history(
+                    self.expander, self.cur_user_item, history_records
+                )
+            else:
+                await save_history(history_records)
 
         if history_records:
             try:
@@ -1300,7 +1321,8 @@ class AutoProxyTask(OkwwProxyWorker):
                 ),
             )
         with suppress(Exception):
-            await self._confirm_stopped()
+            async with self._replay_before_stop():
+                await self._confirm_stopped()
 
         # 推送通知（复用 Notify）
         try:

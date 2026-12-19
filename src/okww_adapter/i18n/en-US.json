@@ -338,5 +338,7 @@
   "plugins.okww_adapter.panel.retrySave": "Retry saving",
   "plugins.okww_adapter.panel.saveFailed": "Could not save configuration",
   "plugins.okww_adapter.panel.scriptName": "Managed script name",
-  "plugins.okww_adapter.panel.timeout": "Run timeout (minutes)"
+  "plugins.okww_adapter.panel.timeout": "Run timeout (minutes)",
+  "plugins.okww_adapter.script.config.Run.failure_replay_enabled.label": "OBS Failure Replay",
+  "plugins.okww_adapter.script.config.Run.failure_replay_enabled.tip": "Save a replay only after the final failure of an account in this configuration. Set up and enable OBS Failure Replay in the toolbox first."
 }

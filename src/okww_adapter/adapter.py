@@ -20,6 +20,7 @@ router.include_router(
 
 
 class OkwwAdapter(ScriptAdapterPlugin):
+    wants = ("obs.save_replay",)
     script_type_key = "Okww"
     api_router = router
     decl = ScriptTypeDecl(
