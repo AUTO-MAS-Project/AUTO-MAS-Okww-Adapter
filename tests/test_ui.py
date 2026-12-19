@@ -1,11 +1,14 @@
 """验证 Okww 原生前端产物挂载与 wheel 分发。"""
 
 import json
+import os
+import re
 import subprocess
 from datetime import datetime, timedelta, timezone
+from email.parser import BytesParser
 from pathlib import Path
 from shutil import copy2, copytree
-from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -464,11 +467,37 @@ async def test_startup_argument_preview_uses_installed_task_and_preserves_quotin
         assert rejected["arguments"] == []
 
 
-def test_wheel_contains_ui_assets(monkeypatch):
-    from setuptools.build_meta import build_wheel
+def _check_market_metadata(archive):
+    [path] = [p for p in archive.namelist() if p.endswith(".dist-info/METADATA")]
+    info = BytesParser().parsebytes(archive.read(path))
+    for item in info.get_all("Project-URL", []):
+        _, url = item.split(",", 1)
+        parsed = urlsplit(url.strip())
+        assert parsed.scheme in {"https", "http"} and parsed.netloc
+    body = info.get_payload(decode=True).decode("utf-8")
+    match = re.match(r"^\s*<!--\s*auto-mas:i18n\s+(.*?)\s*-->", body, re.DOTALL)
+    assert match, "wheel 缺少插件市场多语言展示声明"
+    display = json.loads(match[1])
+    for locale in ("zh_CN", "en", "ja"):
+        for field in ("display_name_i18n", "description_i18n"):
+            value = display[field].get(locale)
+            assert isinstance(value, str) and value.strip(), (field, locale)
+        tags = display["tags_i18n"].get(locale)
+        assert (
+            isinstance(tags, list)
+            and tags
+            and all(isinstance(tag, str) and tag.strip() for tag in tags)
+        ), locale
 
-    with TemporaryDirectory() as directory:
-        root = Path(directory)
+
+def test_wheel_contains_ui_assets(monkeypatch, tmp_path):
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        [wheel] = (SOURCE / "dist").glob("*.whl")
+        assert not PACKAGE.is_relative_to(SOURCE / "src")
+    else:
+        from setuptools.build_meta import build_wheel
+
+        root = tmp_path
         sources = root / "sources"
         sources.mkdir()
         for filename in ("pyproject.toml", "README.md", "LICENSE", "CHANGELOG.md"):
@@ -477,12 +506,13 @@ def test_wheel_contains_ui_assets(monkeypatch):
         with monkeypatch.context() as patch:
             patch.chdir(sources)
             wheel = root / build_wheel(str(root))
-        with ZipFile(wheel) as archive:
-            names = set(archive.namelist())
-            assert {f"{NAME}/ui/manifest.json"} | {
-                f"{NAME}/ui/{page}.{extension}"
-                for page in PAGES
-                for extension in ("js", "css")
-            } | {f"{NAME}/i18n/{locale}.json" for locale in LOCALES} <= names
-            for removed in LEGACY_ASSETS:
-                assert f"{NAME}/ui/{removed}" not in names
+    with ZipFile(wheel) as archive:
+        _check_market_metadata(archive)
+        names = set(archive.namelist())
+        assert {f"{NAME}/ui/manifest.json"} | {
+            f"{NAME}/ui/{page}.{extension}"
+            for page in PAGES
+            for extension in ("js", "css")
+        } | {f"{NAME}/i18n/{locale}.json" for locale in LOCALES} <= names
+        for removed in LEGACY_ASSETS:
+            assert f"{NAME}/ui/{removed}" not in names
