@@ -20,6 +20,7 @@ router.include_router(
 
 
 class OkwwAdapter(ScriptAdapterPlugin):
+    wants = ("obs.save_replay",)
     script_type_key = "Okww"
     api_router = router
     decl = ScriptTypeDecl(
@@ -35,7 +36,9 @@ class OkwwAdapter(ScriptAdapterPlugin):
         activity_game="wutheringwaves",
         execution_session_check=lambda script, context: None,
         restore_pools=tuple(RESTORE_POOLS),
-        new_user_defaults=lambda: {"Info": {"Base": "native", "IfQuickConfig": False}},
+        new_user_defaults=lambda: {
+            "info": {"mode": "native", "if_quick_config": False}
+        },
     )
 
     async def pre_enable(self) -> None:

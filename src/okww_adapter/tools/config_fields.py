@@ -72,7 +72,7 @@ def runtime_panels(user, *, planned: dict[str, dict] | None = None) -> dict[str,
     from .plan import account_daily_fields, plan_panels, validate_plan_targets
 
     result = {}
-    if user.Info.IfQuickConfig:
+    if user.info.if_quick_config:
         result = {
             filename: panel_values(user, kind) for kind, filename in PANEL_FILES.items()
         }

@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
-from app.task.history_core import TaskHistorySession
 from app.utils.common import security
+from auto_mas_core import History
 from auto_mas_core.host.core import Config, Notify, Publisher
 from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_task import TaskItem, TaskScriptItem, TaskUserItem
@@ -73,9 +73,8 @@ async def proxy_runtime(tmp_path, monkeypatch, request):
     await config.users.commit()
     await script.users.commit()
     expander = OkwwExpander(script, config)
-    expander.history = TaskHistorySession(root)
     history = AsyncMock()
-    monkeypatch.setattr(expander.history, "save_user_history", history)
+    monkeypatch.setattr(History, "record", history)
     monkeypatch.setattr(Notify, "push_proxy_result", AsyncMock())
     monkeypatch.setattr(Notify, "push_statistics_report", AsyncMock())
     monkeypatch.setattr(Notify, "send_notice", AsyncMock())
@@ -123,10 +122,7 @@ async def test_batch_retries_unfinished_and_restores_files(
         ("B", "完成"),
     ]
     assert [user.Data.ProxyTimes for user in config.users.values()] == [1, 1]
-    assert sorted(
-        call.kwargs["user"].name
-        for call in expander.history.save_user_history.await_args_list
-    ) == [
+    assert sorted(call.args[0].username for call in History.record.await_args_list) == [
         "A",
         "B",
     ]
@@ -561,7 +557,12 @@ async def test_batch_resource_failure_records_history_via_session_in_lease(
             }
         )
 
-    monkeypatch.setattr(expander.history, "save_user_history", capture_history)
+    from types import SimpleNamespace
+
+    from okww_adapter import history
+
+    monkeypatch.setattr(history, "is_worker", lambda: True)
+    expander.history = SimpleNamespace(save_user_history=capture_history)
     monkeypatch.setattr(
         expander_module,
         "acquire_configured_device",

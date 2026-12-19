@@ -20,9 +20,9 @@ def plan_panels(
     user: OkwwUserConfig, *, now: datetime | None = None
 ) -> dict[str, dict]:
     """当天计划按北京时间 04:00 切日，与既有周计划及轮换共用入口。"""
-    if user.Info.PlanMode == "Fixed":
+    if user.info.plan_mode == "Fixed":
         return {}
-    plan = Config.PlanConfig[user.Info.PlanMode]
+    plan = Config.PlanConfig[user.info.plan_mode]
     if not isinstance(plan, OkwwPlanConfig):
         raise ValueError("所选计划不是 Okww 计划表")
     if now is None:
@@ -52,7 +52,7 @@ def account_daily_fields(user: OkwwUserConfig) -> dict:
     """读取启用叠加的账号快捷字段。"""
     return (
         {raw: getattr(user.Task, name) for name, raw in DAILY_FIELD_NAMES.items()}
-        if user.Info.IfQuickConfig
+        if user.info.if_quick_config
         else {}
     )
 

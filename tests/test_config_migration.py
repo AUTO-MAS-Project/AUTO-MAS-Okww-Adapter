@@ -62,12 +62,12 @@ async def test_builtin_accounts_survive_plugin_save_and_reload(old_game, method)
     saved = restored[script_id]
     assert saved.Game.AccountSwitchMethod == "OKWW"
     assert list(saved.users.keys()) == [first_id, second_id]
-    assert saved.users[first_id].Info.Base == "native"
-    assert saved.users[first_id].Info.IfQuickConfig is False
+    assert saved.users[first_id].info.mode == "native"
+    assert saved.users[first_id].info.if_quick_config is False
     assert saved.users[first_id].Task.IfCustomArguments is False
-    assert saved.users[first_id].Notify_CustomWebhooks[hook].Info.Name == "测试通知"
+    assert saved.users[first_id].custom_webhooks[hook].Info.Name == "测试通知"
     second = saved.users[second_id]
-    assert second.Info.Base == "independent" and second.Data.ProxyTimes == 2
+    assert second.info.mode == "independent" and second.Data.ProxyTimes == 2
     assert second.Task.IfCustomArguments is True
     assert second.Task.CustomArguments == custom_arguments
     assert second.Task.NativeConfigs == {"Character Config.json": {"future-option": 15}}

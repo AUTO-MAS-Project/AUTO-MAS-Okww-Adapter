@@ -7,7 +7,6 @@ import { usePanel, type PluginPanelContext } from '@auto-mas/host'
 import { AppModal, FieldLabelWithHint, PathPickerField, ScriptHardTimeoutField, ScriptRunLimitField, SectionCard, SwitchTile } from '@auto-mas/ui'
 import GameControlFields from '../features/script/GameControlFields.vue'
 import { request, translator } from '../shared/nativeConfig'
-import NativeSessionButton from '../shared/NativeSessionButton.vue'
 import { actionHint, canRunAction } from '../shared/panelAction'
 import { usePanelSaves } from '../shared/panelLeave'
 
@@ -18,7 +17,6 @@ const { stage, save, value, failures, discard, track } = usePanelSaves(panel)
 const disabled = computed(() => panel.locked.value || panel.busy.value)
 const importHint = computed(() => actionHint(panel, 'import_native'))
 const updateHint = computed(() => actionHint(panel, 'update_game'))
-const canEditNative = computed(() => Boolean(actionHint(panel, 'edit_native')))
 const importing = ref(false)
 const updating = ref(false)
 const enabled = computed(() => value('Game', 'Enabled') === true)
@@ -123,6 +121,12 @@ async function choose() {
   modal.value = false
   await save('Info', 'RootPath', picked)
 }
+
+const replayHint = computed(() =>
+  panel.groups.value.find(group => group.name === 'Run')?.hints.find(
+    hint => hint.field === 'failure_replay_enabled'
+  )
+)
 </script>
 
 <template>
@@ -137,9 +141,8 @@ async function choose() {
     </a-alert>
 
     <SectionCard variant="plain" :title="t('basicInfo')">
-      <template v-if="canEditNative || importHint" #actions>
+      <template v-if="importHint" #actions>
         <a-space wrap>
-          <NativeSessionButton :panel="panel" :extra-disabled="importing || updating" />
           <a-button v-if="importHint" :loading="importing || importHint?.state === 'busy'"
             :disabled="disabled || importing || !canRunAction(panel, 'import_native')" @click="importNative">
             <template #icon><ImportOutlined /></template>
@@ -241,6 +244,14 @@ async function choose() {
               @update:model-value="stage('Run', field, $event ?? null)" @save="$event != null && save('Run', field, $event)" />
           </a-col>
         </a-row>
+        <SwitchTile
+          v-if="replayHint"
+          :checked="value('Run', 'failure_replay_enabled') === true"
+          :title="panel.t('script.config.Run.failure_replay_enabled.label')"
+          :description="panel.t('script.config.Run.failure_replay_enabled.tip')"
+          :disabled="disabled || !replayHint.editable"
+          @change="save('Run', 'failure_replay_enabled', $event)"
+        />
       </a-form>
     </SectionCard>
 

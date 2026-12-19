@@ -30,12 +30,12 @@
 - 编辑界面进入 / 退出（前端 ensure）：进入时归档 ``native``（MAS 触碰前
   原始态）、退出时归档 ``mas``（编辑会话包络的 MAS 侧终态）。
 
-``mas`` 池的内容 = ConfigFile 整目录 + **侧车字段**：Info.Id（账号，运行
+``mas`` 池的内容 = ConfigFile 整目录 + **侧车字段**：info.id（账号，运行
 时被 AutoProxy 消费）+ 覆写常规配置覆盖层字段（页面任务配置卡片，运行时才覆盖
 进 DailyTask.json，不在 ConfigFile 中）——侧车让「MAS 账号配置备份」真正
 覆盖用户在 MAS 页面配的东西，恢复时随文件一起回滚并回填表单（对齐
 ZzzOd / MAA 字段回填模式）。
-MAS 配置目录 owner 由用户当前的 ``Info.Base`` 三态决定（shared=Default 共
+MAS 配置目录 owner 由用户当前的 ``info.mode`` 三态决定（shared=Default 共
 享、independent=独立目录、native=无 MAS 配置），解析逻辑见 ``restore_service``。
 时间戳快照、指纹去重、保留清理与整目录恢复的通用逻辑由公共模块
 ``app.utils.common.config.archive`` 提供（默认每池保留 10 份），本模块只保留
@@ -125,6 +125,8 @@ def mas_config_dir(script_id: str, owner: str) -> Path:
 
 # ══════════════════ MAS 配置（池按账号，目标路径按 owner） ══════════════════
 
+# 归档保留旧键名，运行时读取账号的当前字段。
+_INFO_FIELDS = {"Id": "id", "Base": "mode"}
 _OVERLAY_INFO_KEYS = ("Id", "Base")
 """侧车收录的 MAS 账号 Info 段字段：账号 Id（运行时被 AutoProxy 消费，
 页面认知的一部分，进侧车随备份走、恢复回填；对齐 MAA 收账号先例）
@@ -159,7 +161,7 @@ _OVERLAY_KEY_GROUP = {
 
 
 def read_overlay_values(config) -> dict:
-    """读取配置对象的侧车字段：Info.Id/Base（账号 + 配置文件来源）+ Task
+    """读取配置对象的侧车字段：info.id/Base（账号 + 配置文件来源）+ Task
     覆写常规配置覆盖层字段。
 
     鸭子类型，仅需 ``get(group, key)``；值为 ``None``（配置项不存在）的键
@@ -169,7 +171,12 @@ def read_overlay_values(config) -> dict:
     values: dict = {}
     for group, keys in _OVERLAY_KEY_GROUPS.items():
         for key in keys:
-            if (value := getattr(getattr(config, group), key)) is not None:
+            value = (
+                getattr(config.info, _INFO_FIELDS[key])
+                if group == "Info"
+                else getattr(getattr(config, group), key)
+            )
+            if value is not None:
                 values[key] = value
     return values
 
@@ -227,7 +234,7 @@ def archive_mas_backup(
     共享 Default 目录、independent 来源用独立目录）——池与目标解耦。
     侧车参与指纹：只改表单覆盖层字段、未动 ConfigFile 时同样新建归档
     （内存 JSON 直接入档，免临时文件）。
-    ``base`` 为归档时点的配置来源（当前 ``Info.Base``）：tri_state 池靠
+    ``base`` 为归档时点的配置来源（当前 ``info.mode``）：tri_state 池靠
     备份标注做跨来源恢复的来源切换，运行前/恢复前 force 归档同样必须
     带上，否则该备份会被当成旧版无标注条目、恢复时不切来源。
     目录与侧车皆空时无可归档内容返回 ``None``；``force=True`` 恢复前

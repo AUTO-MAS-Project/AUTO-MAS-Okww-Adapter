@@ -53,7 +53,7 @@ LEGACY_ASSETS = (
     "fields.js",
     "quick.js",
 )
-LOCALES = ("zh-CN", "en-US", "ja-JP")
+LOCALES = ("zh-CN", "zh-TW", "en-US", "ja-JP", "de-DE", "sv-SE")
 
 
 def test_panel_javascript():
@@ -69,7 +69,7 @@ def test_translations():
         json.loads((PACKAGE / "i18n" / f"{locale}.json").read_text(encoding="utf-8"))
         for locale in LOCALES
     ]
-    assert catalogs[0].keys() == catalogs[1].keys() == catalogs[2].keys()
+    assert all(catalog.keys() == catalogs[0].keys() for catalog in catalogs[1:])
     for catalog in catalogs:
         assert catalog
         assert all(
@@ -190,12 +190,13 @@ async def test_panel_actions(editor, base, tmp_path):
     assert isinstance(user, OkwwUserConfig)
 
     def actions(entry):
-        return {hint["field"]: hint for hint in entry._get_ui_hints()["action"]}
+        return {hint["field"]: hint for hint in entry._get_ui_hints().get("action", [])}
 
     script_actions = actions(script)
-    assert {"edit_native", "import_native", "update_game"} <= script_actions.keys()
+    assert {"import_native", "update_game"} <= script_actions.keys()
     user_actions = actions(user)
-    assert user_actions["edit_native"]["editable"] is True
+    assert "edit_native" not in user_actions
+    assert user.info.supported_modes == script.info.supported_modes
     assert ("import_native" in user_actions) == (base != "native")
 
 

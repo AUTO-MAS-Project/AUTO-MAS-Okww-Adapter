@@ -29,6 +29,7 @@ from auto_mas_core.host.task_client import ClientProcess
 from auto_mas_core.host.utils import LOG_TYPE_ERROR, constants, get_logger, log_box
 from auto_mas_core.services import wait_until_settled
 
+from .history import save_batch_history
 from .tools.backup_archive import archive_native_backup
 from .tools.batch_config import normalize_account_key
 from .tools.config_paths import _OKWW_REL_APP_JSON, _OKWW_REL_EXE
@@ -70,7 +71,7 @@ class OkwwExpander(UserExpander):
 
     def can_run_user(self, entry):
         return super().can_run_user(entry) and (
-            self.task_info.mode != TaskMode.AUTO_PROXY or entry.Info.RemainedDay != 0
+            self.task_info.mode != TaskMode.AUTO_PROXY or entry.info.remained_day != 0
         )
 
     async def prepare(self):
@@ -244,7 +245,7 @@ class OkwwExpander(UserExpander):
                 worker = self.build_worker(user, config)
                 try:
                     if await self.account_ready(worker):
-                        key = normalize_account_key(config.Info.Id)
+                        key = normalize_account_key(config.info.id)
                         duplicate |= key in keys
                         keys.add(key)
                         candidates.append(worker)
@@ -317,26 +318,20 @@ class OkwwExpander(UserExpander):
                             await self.record_user_state(
                                 user, status="异常", reason=str(error)
                             )
-                            try:
-                                await self.history.save_user_history(
-                                    [
-                                        HistoryWrite(
-                                            time=datetime.now().astimezone(),
-                                            username=user.info.name,
-                                            script_name=self.script_info.info.name,
-                                            status="error",
-                                            message=f"账号游戏资源准备失败，未进入 OK-WW 批次：{error}",
-                                            logs=self.script_info.current.log
-                                            + str(error),
-                                        )
-                                    ],
-                                    script=self.script_info,
-                                    user=user,
-                                    log_warning=logger.warning,
-                                    collect_attachments=False,
-                                )
-                            except Exception as failure:
-                                logger.warning(f"资源准备失败历史保存失败：{failure}")
+                            await save_batch_history(
+                                self,
+                                user,
+                                [
+                                    HistoryWrite(
+                                        time=datetime.now().astimezone(),
+                                        username=user.info.name,
+                                        script_name=self.script_info.info.name,
+                                        status="error",
+                                        message=f"账号游戏资源准备失败，未进入 OK-WW 批次：{error}",
+                                        logs=self.script_info.current.log + str(error),
+                                    )
+                                ],
+                            )
                         continue
                     await self._run_proxy(first)
                 finally:
